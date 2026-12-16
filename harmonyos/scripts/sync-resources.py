@@ -61,10 +61,13 @@ def sync_version() -> None:
 def main() -> None:
     sync_version()
 
-    # App icon
-    icon = ROOT / "docs" / "icon.png"
+    # App icon: use full-bleed 512x512 site/icon.png (no macOS outer padding) for splash/in-app icon
+    icon = ROOT / "site" / "icon.png"
+    if not icon.is_file():
+        icon = ROOT / "docs" / "icon.png"
     sync_file(icon, OHOS / "AppScope" / "resources" / "base" / "media" / "app_icon.png")
     sync_file(icon, OHOS / "entry" / "src" / "main" / "resources" / "base" / "media" / "app_icon.png")
+    sync_file(icon, OHOS / "entry" / "src" / "main" / "resources" / "base" / "media" / "startIcon.png")
 
     # Localization strings from Mac Resources/*.lproj + Android platform strings
     for lang in ["zh-Hans", "en", "ja", "ko"]:
