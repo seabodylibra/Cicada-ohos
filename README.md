@@ -23,6 +23,7 @@
   <img src="https://img.shields.io/badge/Ubuntu-22.04%2B-black" alt="Ubuntu 22.04+">
   <img src="https://img.shields.io/badge/Android-10%2B-black" alt="Android 10+">
   <img src="https://img.shields.io/badge/iOS-26%2B-black" alt="iOS 26+">
+  <img src="https://img.shields.io/badge/HarmonyOS%20NEXT-5.0%2B-black" alt="HarmonyOS NEXT 5.0+">
   <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0">
 </p>
 
@@ -50,6 +51,7 @@ In meetings or livestreams, Cicada gives you live bilingual subtitles and writes
 | Linux | Ubuntu 22.04 / 24.04 desktop | Needs an AI service key; the notes window is visible in screen sharing; see [linux/](linux/README.md) |
 | Android | Android 10+ | Needs an AI service key; subtitles for videos and streams, face-to-face interpreting; see [android/](android/README.md) |
 | iPhone / iPad | iOS / iPadOS 26+ | Public beta on TestFlight. On-device recognition (works without a key); listens to the room, and to other apps through a screen broadcast; face-to-face interpreting; see [below](#iphone-and-ipad) |
+| HarmonyOS NEXT | HarmonyOS NEXT 5.0+ (API 12+) | Native ArkTS / ArkUI + C/NAPI port (`com.wquguru.cicada.ohos`, coexists with Android); needs an AI service key; see [harmonyos/](harmonyos/README.md) & [OHOS Releases](https://github.com/seabodylibra/Cicada-ohos/releases) |
 
 Installers are available on [the download page](https://cicada.indaloop.app/en/download/) and [Releases](https://github.com/wquguru/cicada/releases). The iPhone and iPad app installs from [TestFlight](https://testflight.apple.com/join/6qzpqJQf). Every platform shares the same version number and meeting record format. The sections below use the Mac app to walk through the features.
 

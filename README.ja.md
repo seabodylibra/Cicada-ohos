@@ -23,6 +23,7 @@
   <img src="https://img.shields.io/badge/Ubuntu-22.04%2B-black" alt="Ubuntu 22.04+">
   <img src="https://img.shields.io/badge/Android-10%2B-black" alt="Android 10+">
   <img src="https://img.shields.io/badge/iOS-26%2B-black" alt="iOS 26+">
+  <img src="https://img.shields.io/badge/HarmonyOS%20NEXT-5.0%2B-black" alt="HarmonyOS NEXT 5.0+">
   <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0">
 </p>
 
@@ -50,6 +51,7 @@
 | Linux | Ubuntu 22.04 / 24.04 デスクトップ | AI サービスのキーが必要。メモのウィンドウは画面共有に映ります。[linux/](linux/README.md) を参照 |
 | Android | Android 10 以降 | AI サービスのキーが必要。動画や配信の字幕、対面での通訳。[android/](android/README.md) を参照 |
 | iPhone / iPad | iOS / iPadOS 26 以降 | TestFlight で公開ベータ。端末内で認識（キーなしでも利用可）。マイクで会議室を聞き取り、画面ブロードキャストでほかのアプリも聞けます。対面での通訳。[下記](#iphone-と-ipad)を参照 |
+| HarmonyOS NEXT | HarmonyOS NEXT 5.0 以降（API 12+） | ネイティブ ArkTS / ArkUI + C/NAPI 移植版（`com.wquguru.cicada.ohos`、Android 版と共存可能）。AI サービスのキーが必要。[harmonyos/](harmonyos/README.md)・[OHOS Releases](https://github.com/seabodylibra/Cicada-ohos/releases) を参照 |
 
 インストーラーは[公式サイトのダウンロードページ](https://cicada.indaloop.app/ja/download/)と [Releases](https://github.com/wquguru/cicada/releases) にあります。iPhone・iPad 版は [TestFlight](https://testflight.apple.com/join/6qzpqJQf) からインストールします。すべてのプラットフォームはバージョン番号と会議の記録形式を共有しており、以下では Mac 版を例に機能を説明します。
 
