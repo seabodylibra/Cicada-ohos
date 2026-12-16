@@ -4,6 +4,15 @@
     "products": [
       {
         "name": "default",
+        "bundleName": "com.wquguru.cicada.ohos",
+        "compileSdkVersion": "26.0.0",
+        "targetSdkVersion": "26.0.0",
+        "compatibleSdkVersion": "5.0.0(12)",
+        "runtimeOS": "HarmonyOS"
+      },
+      {
+        "name": "official",
+        "bundleName": "com.wquguru.cicada",
         "compileSdkVersion": "26.0.0",
         "targetSdkVersion": "26.0.0",
         "compatibleSdkVersion": "5.0.0(12)",
@@ -27,7 +36,8 @@
         {
           "name": "default",
           "applyToProducts": [
-            "default"
+            "default",
+            "official"
           ]
         }
       ]

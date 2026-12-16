@@ -35,7 +35,7 @@
 
 ```text
 harmonyos/
-├── AppScope/                       # 应用级配置与多语言应用名 (com.wquguru.cicada)
+├── AppScope/                       # 应用级配置与多语言应用名 (默认共存包名 com.wquguru.cicada.ohos)
 ├── entry/
 │   └── src/main/
 │       ├── module.json5            # 权限、audioRecording 长时后台模式与文件打开声明
@@ -72,11 +72,14 @@ harmonyos/
 # 运行自动化测试（含上游 Tests/fixtures/folder-export 逐字节一致性验证）
 ./harmonyos/scripts/test.ps1
 
-# 构建 Debug HAP（产物位于 harmonyos/entry/build/default/outputs/default/entry-default-unsigned.hap）
+# 构建默认共存版 Debug HAP（包名 com.wquguru.cicada.ohos，可与安卓版 com.wquguru.cicada 并存）
 ./harmonyos/scripts/build.ps1 -Mode debug
 
-# 构建 Release HAP
+# 构建默认共存版 Release HAP
 ./harmonyos/scripts/build.ps1 -Mode release
+
+# 构建正式同包名版 Release HAP（包名 com.wquguru.cicada，产物位于 harmonyos/entry/build/official/outputs/default/）
+./harmonyos/scripts/build.ps1 -Mode release -Product official
 ```
 
 ### 3. 真机签名与安装

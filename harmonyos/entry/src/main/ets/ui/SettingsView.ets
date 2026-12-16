@@ -462,7 +462,7 @@ export struct SettingsView {
           Text(this.statusBanner).fontSize(13).fontColor(this.p().link).width('100%')
         }
 
-        Text(Strings.L('Obsidian 联动说明：授权 Download/com.wquguru.cicada 后，在 Obsidian 中打开该目录作为库（或通过 Syncthing / 华为云盘同步该目录），每场会议和课堂纪要都会自动以 `YYYY-MM-DD HHmm 标题.md` 写入。'))
+        Text(`Obsidian 联动说明：授权 Download/${AppController.get().context.abilityInfo.bundleName} 后，在 Obsidian 中打开该目录作为库（或通过 Syncthing / 华为云盘同步该目录），每场会议和课堂纪要都会自动以 YYYY-MM-DD HHmm 标题.md 写入。`)
           .fontSize(12).lineHeight(19).fontColor(this.p().secondary)
       }
       .width('100%').padding(16).backgroundColor(this.p().card).borderRadius(22).alignItems(HorizontalAlign.Start)

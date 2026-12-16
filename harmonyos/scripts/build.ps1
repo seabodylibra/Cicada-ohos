@@ -9,6 +9,8 @@
 param(
   [ValidateSet('debug', 'release')]
   [string]$Mode = 'debug',
+  [ValidateSet('default', 'official')]
+  [string]$Product = 'default',
   [string]$DevEcoHome = $env:DEVECO_HOME
 )
 
@@ -44,11 +46,11 @@ try {
   & "$DevEcoHome\tools\ohpm\bin\ohpm.bat" install --all
   if ($LASTEXITCODE -ne 0) { throw "ohpm install failed" }
 
-  Write-Host "[3/3] Assembling native HAP ($Mode)..."
-  & "$DevEcoHome\tools\hvigor\bin\hvigorw.bat" --mode module -p product=default -p buildMode=$Mode assembleHap --no-daemon
+  Write-Host "[3/3] Assembling native HAP (product=$Product, mode=$Mode)..."
+  & "$DevEcoHome\tools\hvigor\bin\hvigorw.bat" --mode module -p product=$Product -p buildMode=$Mode assembleHap --no-daemon
   if ($LASTEXITCODE -ne 0) { throw "hvigorw assembleHap failed" }
 
-  $hapDir = Join-Path $ohosDir "entry\build\default\outputs\default"
+  $hapDir = Join-Path $ohosDir "entry\build\$Product\outputs\default"
   Write-Host "Build succeeded. Artifacts in ${hapDir}:"
   Get-ChildItem $hapDir -Filter "*.hap" | Select-Object Name, Length, FullName | Format-Table -AutoSize
 } finally {

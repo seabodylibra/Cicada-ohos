@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "com.wquguru.cicada",
+    "bundleName": "com.wquguru.cicada.ohos",
     "vendor": "wquguru",
     "versionCode": 11100,
     "versionName": "1.11.0",
