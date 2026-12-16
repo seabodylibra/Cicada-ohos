@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "1.11.0",
+  "description": "Cicada HarmonyOS NEXT entry HAP module",
+  "main": "",
+  "author": "wquguru / Cicada-ohos contributors",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "libcicada_native.so": "file:./src/main/cpp/types/libcicada_native"
+  }
+}

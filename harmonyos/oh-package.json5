@@ -1,0 +1,9 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "cicada-ohos",
+  "version": "1.11.0",
+  "description": "Cicada native HarmonyOS NEXT client - live bilingual subtitles, interpreting, and AI meeting notes",
+  "license": "Apache-2.0",
+  "dependencies": {},
+  "devDependencies": {}
+}

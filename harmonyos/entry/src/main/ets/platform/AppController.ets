@@ -1,0 +1,685 @@
+/*
+ * Central application controller wiring all Cicada core engines and HarmonyOS NEXT platform services:
+ * - SecureKeyStore (@kit.AssetStoreKit)
+ * - HarmonyFileSystem + SessionStore + Vocabulary + PinyinTable + Strings
+ * - LingClient + Translator + NotesEngine + LiveFixes + SpeakerTagger (native voiceprint.c) + SpeakerNamer
+ * - MicAudioCapture + SystemAudioCapture (native OH_AVScreenCapture) + BackgroundKeepAlive + StreamingWavRecorder
+ * - AudioPlayerService (AVPlayer + AudioRenderer + CoreSpeechKit TTS)
+ * - FolderExportService (Obsidian authorized folder / Download mode / single-file export)
+ * - FloatingSubtitleWindow (draggable privacy-aware SubWindow)
+ * - Audio file import & Re-transcribe saved recordings
+ */
+
+import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
+import { fileIo, picker } from '@kit.CoreFileKit';
+import { i18n } from '@kit.LocalizationKit';
+import { window } from '@kit.ArkUI';
+import native from 'libcicada_native.so';
+import { AudioSource, SAMPLE_RATE, Wav } from '../core/Audio';
+import { PinyinTable } from '../core/Correction';
+import { TranscriptExport } from '../core/Export';
+import { JsonCodec } from '../core/JsonCodec';
+import { LingClient } from '../core/LingClient';
+import { ListenEngine } from '../core/ListenEngine';
+import { LiveFixes } from '../core/LiveFixes';
+import { MeetingEndConfig, MeetingEndReason, MeetingEndWatch, silenceModeOf } from '../core/MeetingEnd';
+import { Session } from '../core/Models';
+import { NotesEngine } from '../core/NotesEngine';
+import { Providers } from '../core/Providers';
+import { SessionStore } from '../core/SessionStore';
+import { AppSettings } from '../core/Settings';
+import { SpeakerLabels, SpeakerNamer, SpeakerTagger } from '../core/Speakers';
+import { Strings } from '../core/Strings';
+import { Log } from '../core/Support';
+import { Translator } from '../core/Translator';
+import { Vocabulary } from '../core/Vocabulary';
+import { VoiceCatalog } from '../core/Voices';
+import { AudioPlayerService } from './AudioPlayerService';
+import { BackgroundKeepAlive, StreamingWavRecorder } from './BackgroundRecorder';
+import { FloatingSubtitleWindow } from './FloatingSubtitleWindow';
+import { FolderExportService } from './FolderExportService';
+import { HarmonyFileSystem } from './HarmonyFileSystem';
+import { HarmonyHttpTransport, NetworkMonitor } from './HarmonyHttpTransport';
+import { MicAudioCapture } from './MicAudioCapture';
+import { NativeVoiceprints } from './NativeVoiceprints';
+import { PermissionHelper } from './PermissionHelper';
+import { SecureKeyStore } from './SecureKeyStore';
+import { SystemAudioCapture } from './SystemAudioCapture';
+
+class PcmPlaybackImportSource implements AudioSource {
+  onSamples: ((pcm: Int16Array) => void) | null = null;
+  onEnded: ((reason: string | null) => void) | null = null;
+
+  private readonly samples: Int16Array;
+  private readonly onProgress: (doneSec: number, totalSec: number) => void;
+  private stopped: boolean = false;
+  private timer: number | null = null;
+  private cursor: number = 0;
+
+  constructor(samples: Int16Array, onProgress: (doneSec: number, totalSec: number) => void) {
+    this.samples = samples;
+    this.onProgress = onProgress;
+  }
+
+  start(): void {
+    this.stopped = false;
+    this.cursor = 0;
+    const totalSec = this.samples.length / SAMPLE_RATE;
+    const chunk = SAMPLE_RATE / 10; // 100ms = 1600 samples
+    /* Feed at 4x realtime (~25ms per 100ms chunk) so import/re-transcription finishes quickly without starving UI */
+    this.timer = setInterval(() => {
+      if (this.stopped) {
+        this.clearTimer();
+        return;
+      }
+      if (this.cursor >= this.samples.length) {
+        this.clearTimer();
+        if (this.onSamples !== null) {
+          this.onSamples(new Int16Array(SAMPLE_RATE)); // 1s trailing silence flush
+        }
+        this.onProgress(totalSec, totalSec);
+        if (this.onEnded !== null) this.onEnded(null);
+        return;
+      }
+      const end = Math.min(this.samples.length, this.cursor + chunk);
+      if (this.onSamples !== null) {
+        this.onSamples(this.samples.slice(this.cursor, end));
+      }
+      this.cursor = end;
+      this.onProgress(this.cursor / SAMPLE_RATE, totalSec);
+    }, 25) as number;
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.clearTimer();
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== null) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+}
+
+export class ImportStatus {
+  active: boolean = false;
+  fileName: string = '';
+  doneSec: number = 0;
+  totalSec: number = 0;
+  sessionId: string = '';
+  error: string | null = null;
+}
+
+export class AppController {
+  private static instance: AppController | null = null;
+
+  static get(): AppController {
+    if (AppController.instance === null) {
+      throw new Error('AppController not initialized');
+    }
+    return AppController.instance;
+  }
+
+  static hasInstance(): boolean {
+    return AppController.instance !== null;
+  }
+
+  static init(context: common.UIAbilityContext): AppController {
+    if (AppController.instance === null) {
+      AppController.instance = new AppController(context);
+    }
+    return AppController.instance;
+  }
+
+  readonly context: common.UIAbilityContext;
+  readonly fs: HarmonyFileSystem;
+  readonly keyStore: SecureKeyStore;
+  readonly transport: HarmonyHttpTransport;
+  readonly netMonitor: NetworkMonitor;
+  readonly settings: AppSettings;
+  readonly store: SessionStore;
+  readonly vocabulary: Vocabulary;
+  readonly ling: LingClient;
+  readonly translator: Translator;
+  readonly notes: NotesEngine;
+  readonly fixes: LiveFixes;
+  readonly voiceprints: NativeVoiceprints;
+  readonly speakers: SpeakerTagger;
+  readonly namer: SpeakerNamer;
+  readonly listen: ListenEngine;
+  readonly recorder: StreamingWavRecorder;
+  readonly keepAlive: BackgroundKeepAlive;
+  readonly player: AudioPlayerService;
+  readonly folderExport: FolderExportService;
+  readonly floatingWindow: FloatingSubtitleWindow;
+
+  version: string = '1.11.0';
+  networkOnline: boolean = true;
+  startError: string | null = null;
+  autoEndedNotice: string | null = null;
+  micSilenced: boolean = false;
+  importStatus: ImportStatus = new ImportStatus();
+  endWatch: MeetingEndWatch | null = null;
+  pendingImportUri: string | null = null;
+
+  private endTickTimer: number | null = null;
+  private liveClockTimer: number | null = null;
+  private rev: number = 0;
+  private notifyPending: boolean = false;
+
+  private constructor(context: common.UIAbilityContext) {
+    this.context = context;
+    this.fs = new HarmonyFileSystem(context);
+    this.keyStore = new SecureKeyStore();
+    this.transport = new HarmonyHttpTransport();
+    this.netMonitor = new NetworkMonitor();
+
+    /* System language detection */
+    AppSettings.systemLanguages = (): string[] => {
+      try {
+        const lang = i18n.System.getSystemLanguage();
+        return lang && lang.length > 0 ? [lang] : ['zh-Hans'];
+      } catch (_e) {
+        return ['zh-Hans'];
+      }
+    };
+
+    const verRaw = this.fs.readRawText('VERSION');
+    if (verRaw !== null && verRaw.trim().length > 0) {
+      this.version = verRaw.trim();
+    }
+
+    const savedSettings = this.fs.readText(this.fs.settingsPath());
+    this.settings = savedSettings !== null ? AppSettings.fromJsonText(savedSettings) : new AppSettings();
+    this.reloadLocalization();
+
+    /* Load upstream pinyin.tsv for homophone correction */
+    const pinyinRaw = this.fs.readRawText('pinyin.tsv');
+    if (pinyinRaw !== null) {
+      const count = PinyinTable.loadTsv(pinyinRaw);
+      Log.d(`init: loaded ${count} pinyin entries`);
+    }
+
+    this.store = new SessionStore(this.fs, true);
+    this.vocabulary = new Vocabulary(
+      this.fs.readText(this.fs.vocabularyPath()),
+      (json: string): void => {
+        this.fs.writeAtomic(this.fs.vocabularyPath(), json);
+      }
+    );
+
+    this.ling = new LingClient(this.keyStore, this.transport, () => Providers.configFrom(this.settings));
+    this.translator = new Translator(this.ling, this.transport);
+    this.translator.googleOff = this.settings.customOnly;
+
+    this.notes = new NotesEngine(this.ling, this.store);
+    this.fixes = new LiveFixes(this.store, this.vocabulary, this.settings);
+    this.translator.fixContext = (text: string) => this.fixes.context(text);
+    this.translator.onFixes = (text: string, edits) => this.fixes.received(text, edits);
+
+    this.voiceprints = new NativeVoiceprints(this.fs);
+    this.speakers = new SpeakerTagger(this.voiceprints.available ? this.voiceprints : null);
+    SpeakerLabels.voicesEnabled = this.settings.speakerVoices;
+    this.namer = new SpeakerNamer(this.ling, this.store);
+
+    this.listen = new ListenEngine(this.ling, this.translator, this.store, this.notes, this.settings);
+    this.listen.speakers = this.speakers;
+    this.listen.fixes = this.fixes;
+    this.listen.onVoice = (id: string): void => this.namer.guess(id, false);
+    this.listen.onWords = (): void => {
+      if (this.endWatch !== null) {
+        this.endWatch.heard(Date.now() / 1000.0);
+      }
+    };
+    this.listen.onSaid = (text: string, lang: string): void => {
+      this.speakAloud(text, lang).catch(() => {});
+    };
+
+    this.recorder = new StreamingWavRecorder();
+    this.keepAlive = new BackgroundKeepAlive(context);
+    this.player = new AudioPlayerService();
+    this.folderExport = new FolderExportService(context, this.fs, this.store, this.settings);
+    this.floatingWindow = new FloatingSubtitleWindow();
+
+    this.notes.finalDone = (id: string): void => {
+      if (this.settings.exportOn) {
+        this.folderExport.exportSessionToAuthorizedFolder(id).catch(() => {});
+      }
+      this.notifyUi();
+    };
+
+    /* Reactive change fan-in */
+    this.store.onChange(() => this.notifyUi());
+    this.ling.onChange(() => this.notifyUi());
+    this.notes.onChange(() => this.notifyUi());
+    this.fixes.onChange(() => this.notifyUi());
+    this.vocabulary.onChange(() => this.notifyUi());
+    this.listen.onChange(() => this.notifyUi());
+    this.player.onChange(() => this.notifyUi());
+    this.folderExport.onChange(() => this.notifyUi());
+
+    /* Network watcher for 90-120 min classroom offline recovery */
+    this.netMonitor.start(
+      () => {
+        this.ling.networkChanged().catch(() => {});
+        this.listen.onNetworkRecovered().catch(() => {});
+      },
+      (online: boolean) => {
+        this.networkOnline = online;
+        this.notifyUi();
+      }
+    );
+
+    AppStorage.setOrCreate('cicadaRev', 0);
+    AppStorage.setOrCreate('cicadaActiveTab', 0);
+    AppStorage.setOrCreate('cicadaSelectedSessionId', '');
+    Log.d(`init: Cicada HarmonyOS v${this.version} ready, sessions=${this.store.all().length}, voiceprints=${this.voiceprints.available}`);
+  }
+
+  attachWindowStage(stage: window.WindowStage): void {
+    this.floatingWindow.attachWindowStage(stage);
+  }
+
+  reloadLocalization(): void {
+    const uiLang = this.settings.uiLanguage === 'system'
+      ? (AppSettings.systemLanguages()[0] ?? 'zh-Hans')
+      : this.settings.uiLanguage;
+    Strings.load(uiLang, (relPath: string): string | null => this.fs.readRawText(`lproj/${relPath}`));
+  }
+
+  saveSettings(): void {
+    this.translator.googleOff = this.settings.customOnly;
+    SpeakerLabels.voicesEnabled = this.settings.speakerVoices;
+    this.reloadLocalization();
+    this.fs.writeAtomic(this.fs.settingsPath(), JsonCodec.write(this.settings.toJson(), true, true));
+    this.floatingWindow.setPrivacy(this.settings.showInCapture).catch(() => {});
+    this.notifyUi();
+  }
+
+  notifyUi(): void {
+    if (this.notifyPending) return;
+    this.notifyPending = true;
+    setTimeout(() => {
+      this.notifyPending = false;
+      this.rev++;
+      AppStorage.setOrCreate('cicadaRev', this.rev);
+    }, 32);
+  }
+
+  async startListening(kind: string = this.settings.source): Promise<boolean> {
+    if (this.listen.listening) return true;
+    this.startError = null;
+    this.autoEndedNotice = null;
+    this.micSilenced = false;
+    this.settings.source = kind;
+    this.saveSettings();
+
+    if (!this.ling.hasKey) {
+      this.startError = Strings.L('请先在设置中配置 AI 服务 API Key');
+      this.notifyUi();
+      return false;
+    }
+
+    if (kind === 'mic') {
+      const granted = await PermissionHelper.requestMicrophone(this.context);
+      if (!granted) {
+        this.startError = Strings.L('需要麦克风权限才能开始听，请在系统设置中开启');
+        this.notifyUi();
+        return false;
+      }
+    }
+
+    let source: AudioSource;
+    if (kind === 'playback') {
+      const sysCap = new SystemAudioCapture();
+      sysCap.onEnded = (reason: string | null): void => {
+        if (reason === 'canceled') {
+          this.startError = Strings.L('已取消系统音频采集授权，可切换为「面对面 / 麦克风」模式');
+        } else if (reason !== null) {
+          this.startError = Strings.L('系统内部音频采集已停止（通话或受版权保护应用可能禁止内录），可切换为麦克风模式');
+        }
+        this.stopListening().catch(() => {});
+      };
+      source = sysCap;
+    } else {
+      const micCap = new MicAudioCapture();
+      micCap.onSilencedChange = (silenced: boolean): void => {
+        this.micSilenced = silenced;
+        this.notifyUi();
+      };
+      micCap.onEnded = (_reason: string | null): void => {
+        this.startError = Strings.L('麦克风采集异常中断');
+        this.stopListening().catch(() => {});
+      };
+      source = micCap;
+    }
+
+    try {
+      await this.keepAlive.start();
+      const sessionId = this.listen.start(source, kind);
+      if (this.settings.recordAudio) {
+        const wavPath = this.store.audioWavPath(sessionId);
+        if (this.recorder.start(wavPath)) {
+          this.listen.tap = (pcm: Int16Array): void => this.recorder.write(pcm);
+        }
+      } else {
+        this.listen.tap = null;
+      }
+
+      const watchCfg = new MeetingEndConfig(
+        silenceModeOf(this.settings.silenceEnd),
+        this.settings.silenceMinutes * 60.0,
+        60.0
+      );
+      this.endWatch = new MeetingEndWatch(watchCfg, Date.now() / 1000.0);
+      this.startTimers();
+      if (this.settings.overlay) {
+        this.floatingWindow.show(this.settings.showInCapture).catch(() => {});
+      }
+      this.notifyUi();
+      return true;
+    } catch (err) {
+      await this.keepAlive.stop();
+      this.startError = kind === 'playback'
+        ? Strings.L('系统内部音频采集未能启动，可切换为「面对面 / 麦克风」模式')
+        : Strings.L('无法启动麦克风采集，请检查权限或是否被其他应用占用');
+      this.notifyUi();
+      return false;
+    }
+  }
+
+  async stopListening(): Promise<string | null> {
+    this.stopTimers();
+    this.endWatch = null;
+    this.player.stopTts();
+    const id = this.listen.sessionId;
+    this.listen.tap = null;
+    const savedAudio = this.recorder.stop();
+    if (id !== null && savedAudio) {
+      this.store.update(id, (s: Session) => {
+        s.hasAudio = true;
+      });
+    }
+    if (this.listen.listening) {
+      await this.listen.stop();
+    }
+    if (id !== null) {
+      this.namer.guess(id, true);
+      this.store.update(id, (s: Session) => {
+        s.importing = null;
+      });
+      if (!this.notes.settling(id) && this.settings.exportOn) {
+        this.folderExport.exportSessionToAuthorizedFolder(id).catch(() => {});
+      }
+    }
+    await this.keepAlive.stop();
+    await this.floatingWindow.hide();
+    this.importStatus.active = false;
+    this.notifyUi();
+    return id;
+  }
+
+  keepListeningOnCountdown(): void {
+    if (this.endWatch !== null) {
+      this.endWatch.keepGoing(Date.now() / 1000.0);
+      this.notifyUi();
+    }
+  }
+
+  async toggleFloatingWindow(): Promise<void> {
+    if (this.floatingWindow.visible) {
+      await this.floatingWindow.hide();
+    } else {
+      await this.floatingWindow.show(this.settings.showInCapture);
+    }
+    this.notifyUi();
+  }
+
+  private startTimers(): void {
+    this.stopTimers();
+    this.liveClockTimer = setInterval(() => {
+      this.notifyUi();
+    }, 1000) as number;
+    this.endTickTimer = setInterval(() => {
+      if (!this.listen.listening || this.endWatch === null || this.importStatus.active) return;
+      const id = this.listen.sessionId;
+      const s = id !== null ? this.store.get(id) : null;
+      const said = s !== null && s.lines.length > 0;
+      const reason = this.endWatch.tick(Date.now() / 1000.0, said);
+      if (reason !== null) {
+        this.autoEndedNotice = reason === MeetingEndReason.NobodySpoke
+          ? Strings.L('长时间无人说话，已自动结束')
+          : Strings.L('会议已自动结束');
+        this.stopListening().catch(() => {});
+      } else if (this.endWatch.pending !== null) {
+        this.notifyUi();
+      }
+    }, 1000) as number;
+  }
+
+  private stopTimers(): void {
+    if (this.liveClockTimer !== null) {
+      clearInterval(this.liveClockTimer);
+      this.liveClockTimer = null;
+    }
+    if (this.endTickTimer !== null) {
+      clearInterval(this.endTickTimer);
+      this.endTickTimer = null;
+    }
+  }
+
+  async speakAloud(text: string, langCode: string): Promise<void> {
+    if (!this.settings.speakBack || text.trim().length === 0) return;
+    this.listen.muted = true;
+    this.notifyUi();
+    try {
+      const cfg = this.ling.config;
+      const voiceId = VoiceCatalog.chosen(this.settings.speakVoices, langCode, cfg, this.ling.speaks, false);
+      if (voiceId !== VoiceCatalog.PHONE && this.ling.speaks) {
+        try {
+          const cleanVoice = voiceId.startsWith(VoiceCatalog.MING)
+            ? voiceId.substring(VoiceCatalog.MING.length)
+            : (voiceId.startsWith(VoiceCatalog.CLOUD) ? voiceId.substring(VoiceCatalog.CLOUD.length) : voiceId);
+          const pcm = await this.ling.speech(text, cleanVoice, VoiceCatalog.mingLanguage(langCode));
+          if (pcm.length > 0) {
+            await this.player.playPcm24k(pcm);
+            return;
+          }
+        } catch (_e) {
+          Log.d('speak: cloud TTS failed, falling back to device TTS');
+        }
+      }
+      await this.player.speakDeviceTts(text, langCode);
+      await new Promise<void>((resolve: () => void) => setTimeout(resolve, Math.min(6000, Math.max(1500, text.length * 120))));
+    } finally {
+      setTimeout(() => {
+        this.listen.muted = false;
+        this.notifyUi();
+      }, 400);
+    }
+  }
+
+  async pickAndImportAudio(): Promise<string | null> {
+    if (this.listen.listening) return null;
+    try {
+      const docPicker = new picker.DocumentViewPicker(this.context);
+      const opts = new picker.DocumentSelectOptions();
+      opts.maxSelectNumber = 1;
+      opts.fileSuffixFilters = ['.wav', '.m4a', '.mp3', '.aac', '.mp4', '.flac', '.ogg'];
+      const uris = await docPicker.select(opts);
+      if (uris.length === 0) return null;
+      return await this.importAudioUri(uris[0]);
+    } catch (err) {
+      Log.d(`import: picker failed ${err instanceof Error ? err.message : 'err'}`);
+      return null;
+    }
+  }
+
+  async importAudioUri(uri: string): Promise<string | null> {
+    if (this.listen.listening) return null;
+    if (!this.ling.hasKey) {
+      this.startError = Strings.L('请先在设置中配置 AI 服务 API Key 后再导入转写');
+      this.notifyUi();
+      return null;
+    }
+    let f: fileIo.File | null = null;
+    try {
+      f = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+      const stat = fileIo.statSync(f.fd);
+      const decodedName = decodeURIComponent(uri);
+      const fileName = decodedName.substring(decodedName.lastIndexOf('/') + 1);
+      const lower = fileName.toLowerCase();
+
+      let pcm: Int16Array;
+      if (lower.endsWith('.wav')) {
+        const buf = new ArrayBuffer(stat.size);
+        const len = fileIo.readSync(f.fd, buf);
+        pcm = Wav.read(new Uint8Array(buf, 0, len));
+      } else {
+        const ab = await native.decodeAudioFileToPcm16k(f.fd, stat.size);
+        if (ab.byteLength < 2) {
+          this.importStatus.error = Strings.L('不支持或无法解码该音频文件');
+          this.notifyUi();
+          return null;
+        }
+        pcm = new Int16Array(ab);
+      }
+
+      const session = this.store.begin();
+      session.sourceFile = fileName;
+      session.sourcePath = uri;
+      session.importing = true;
+      /* Persist copy of normalized 16kHz WAV for playback & future re-transcription */
+      const wavPath = this.store.audioWavPath(session.id);
+      if (this.fs.writeBytes(wavPath, Wav.bytes(pcm, SAMPLE_RATE))) {
+        session.hasAudio = true;
+      }
+      this.store.flush();
+
+      return await this.runPcmTranscription(session.id, fileName, pcm);
+    } catch (err) {
+      Log.d(`import: failed ${err instanceof Error ? err.message : 'err'}`);
+      this.importStatus.error = Strings.L('读取音频文件失败');
+      this.notifyUi();
+      return null;
+    } finally {
+      if (f !== null) {
+        try { fileIo.closeSync(f); } catch (_e) {}
+      }
+    }
+  }
+
+  async retranscribeSession(sessionId: string): Promise<boolean> {
+    if (this.listen.listening) return false;
+    if (!this.ling.hasKey) {
+      this.startError = Strings.L('请先配置 AI 服务 API Key');
+      this.notifyUi();
+      return false;
+    }
+    const audioPath = this.store.existingAudioPath(sessionId);
+    if (audioPath === null) return false;
+
+    let pcm: Int16Array;
+    if (audioPath.toLowerCase().endsWith('.wav')) {
+      const raw = this.fs.readBytes(audioPath);
+      if (raw === null) return false;
+      pcm = Wav.read(raw);
+    } else {
+      let f: fileIo.File | null = null;
+      try {
+        f = fileIo.openSync(audioPath, fileIo.OpenMode.READ_ONLY);
+        const stat = fileIo.statSync(f.fd);
+        const ab = await native.decodeAudioFileToPcm16k(f.fd, stat.size);
+        if (ab.byteLength < 2) return false;
+        pcm = new Int16Array(ab);
+      } finally {
+        if (f !== null) {
+          try { fileIo.closeSync(f); } catch (_e) {}
+        }
+      }
+    }
+
+    const s = this.store.get(sessionId);
+    if (s === null) return false;
+    this.store.update(sessionId, (item: Session) => {
+      item.lines = [];
+      item.notes = null;
+      item.voiceGuesses = null;
+      item.endedAtMs = null;
+      item.importing = true;
+    });
+    const title = SessionStore.displayTitle(s);
+    await this.runPcmTranscription(sessionId, title, pcm);
+    return true;
+  }
+
+  async playBundledSample(): Promise<string | null> {
+    if (this.listen.listening) return null;
+    const raw = this.fs.readRawBytes('sample.wav');
+    if (raw === null) return null;
+    const pcm = Wav.read(raw);
+    if (!this.ling.hasKey) {
+      /* Play audio sample directly so onboarding works even before entering an API key */
+      await this.player.playPcm24k(Wav.pcmFromWav(raw), SAMPLE_RATE);
+      return null;
+    }
+    const session = this.store.begin();
+    session.sourceFile = 'sample.wav';
+    session.importing = true;
+    const wavPath = this.store.audioWavPath(session.id);
+    if (this.fs.writeBytes(wavPath, raw)) {
+      session.hasAudio = true;
+    }
+    this.store.flush();
+    return await this.runPcmTranscription(session.id, '示例会议 (sample.wav)', pcm);
+  }
+
+  private async runPcmTranscription(sessionId: string, fileName: string, pcm: Int16Array): Promise<string> {
+    this.importStatus.active = true;
+    this.importStatus.fileName = fileName;
+    this.importStatus.doneSec = 0;
+    this.importStatus.totalSec = pcm.length / SAMPLE_RATE;
+    this.importStatus.sessionId = sessionId;
+    this.importStatus.error = null;
+    this.notifyUi();
+
+    await this.keepAlive.start();
+    const src = new PcmPlaybackImportSource(pcm, (done: number, total: number) => {
+      this.importStatus.doneSec = done;
+      this.importStatus.totalSec = total;
+      this.notifyUi();
+    });
+    src.onEnded = (): void => {
+      this.stopListening().catch(() => {});
+    };
+    this.listen.start(src, 'file', sessionId);
+    this.notifyUi();
+    return sessionId;
+  }
+
+  copySessionMarkdown(s: Session): boolean {
+    try {
+      const md = TranscriptExport.markdown(s);
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, md);
+      pasteboard.getSystemPasteboard().setDataSync(data);
+      return true;
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  async shutdown(): Promise<void> {
+    this.stopTimers();
+    if (this.listen.listening) {
+      await this.stopListening();
+    }
+    await this.player.stopPlayback();
+    await this.floatingWindow.destroy();
+    this.netMonitor.stop();
+    this.store.flush();
+    this.voiceprints.release();
+  }
+}

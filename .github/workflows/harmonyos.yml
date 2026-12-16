@@ -1,0 +1,59 @@
+name: HarmonyOS NEXT CI
+
+on:
+  push:
+    paths:
+      - 'harmonyos/**'
+      - 'Resources/**'
+      - 'linux/native/voiceprint.c'
+      - 'linux/models/voiceprint.bin'
+      - 'Tests/fixtures/**'
+      - 'VERSION'
+      - '.github/workflows/harmonyos.yml'
+  pull_request:
+    paths:
+      - 'harmonyos/**'
+      - 'Resources/**'
+      - 'linux/native/voiceprint.c'
+      - 'Tests/fixtures/**'
+      - 'VERSION'
+
+jobs:
+  core-tests-and-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install TypeScript for ArkTS core transpilation
+        run: npm install --no-save typescript
+
+      - name: Sync upstream resources into harmonyos/
+        run: python3 harmonyos/scripts/sync-resources.py
+
+      - name: Run core & upstream-fixture parity tests
+        env:
+          CICADA_REPO_ROOT: ${{ github.workspace }}
+        run: node harmonyos/tests/run-tests.mjs
+
+      - name: Verify upstream voiceprint.c compiles cleanly on host clang
+        run: |
+          cc -O2 -c linux/native/voiceprint.c -o /tmp/voiceprint.o -lm -pthread
+          ls -lh /tmp/voiceprint.o
+
+      - name: Static security audit (ensure zero hardcoded API keys)
+        run: |
+          if grep -rnE "sk-(or-v1|payg|mgmt)-[A-Za-z0-9]{12,}" harmonyos/entry/src; then
+            echo "ERROR: Potential hardcoded API key detected!"
+            exit 1
+          fi
+          echo "Security audit passed."

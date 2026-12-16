@@ -1,0 +1,22 @@
+# Build & tool caches
+.hvigor/
+.idea/
+.cxx/
+oh_modules/
+entry/oh_modules/
+entry/build/
+entry/.cxx/
+build/
+local.properties
+*.hap
+*.hsp
+*.app
+
+# Synced from upstream at build time by scripts/sync-resources.py (do not duplicate binaries in git)
+entry/src/main/resources/rawfile/voiceprint.bin
+entry/src/main/resources/rawfile/sample.wav
+entry/src/main/resources/rawfile/pinyin.tsv
+entry/src/main/resources/rawfile/VERSION
+entry/src/main/resources/rawfile/lproj/
+AppScope/resources/base/media/app_icon.png
+entry/src/main/resources/base/media/app_icon.png

@@ -1,0 +1,52 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#F3F4F6"
+    },
+    {
+      "name": "ground",
+      "value": "#F3F4F6"
+    },
+    {
+      "name": "card",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "ink",
+      "value": "#15171C"
+    },
+    {
+      "name": "body",
+      "value": "#3D414A"
+    },
+    {
+      "name": "secondary",
+      "value": "#5A5F6B"
+    },
+    {
+      "name": "tertiary",
+      "value": "#6B7080"
+    },
+    {
+      "name": "line",
+      "value": "#E4E6EA"
+    },
+    {
+      "name": "divider",
+      "value": "#EEF0F2"
+    },
+    {
+      "name": "accent",
+      "value": "#E8552B"
+    },
+    {
+      "name": "accent_pale",
+      "value": "#FDEBE4"
+    },
+    {
+      "name": "link",
+      "value": "#B33B14"
+    }
+  ]
+}

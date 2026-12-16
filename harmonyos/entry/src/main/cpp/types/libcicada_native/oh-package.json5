@@ -1,0 +1,6 @@
+{
+  "name": "libcicada_native.so",
+  "types": "./index.d.ts",
+  "version": "1.11.0",
+  "description": "Cicada native voiceprint (WeSpeaker ResNet34-LM), OH_AVScreenCapture internal audio, and OH_AudioCodec file decoder"
+}

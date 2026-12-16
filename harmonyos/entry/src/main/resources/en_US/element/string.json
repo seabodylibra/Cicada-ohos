@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Cicada native HarmonyOS NEXT client"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Live bilingual subtitles, interpreting, and AI meeting notes"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Cicada"
+    },
+    {
+      "name": "perm_microphone_reason",
+      "value": "Used to capture microphone audio for live transcription, bilingual subtitles, recording, and face-to-face interpreting"
+    }
+  ]
+}
