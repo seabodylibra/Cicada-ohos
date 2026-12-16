@@ -1,0 +1,17 @@
+name: HarmonyOS core
+on:
+  push:
+    paths: ['harmonyos/**', '.github/workflows/harmonyos-core.yml']
+  pull_request:
+    paths: ['harmonyos/**', '.github/workflows/harmonyos-core.yml']
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-strip-types --test harmonyos/tests/*.test.mjs
