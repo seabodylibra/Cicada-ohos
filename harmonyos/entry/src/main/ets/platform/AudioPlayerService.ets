@@ -36,6 +36,10 @@ export class AudioPlayerService {
     }
   }
 
+  isCurrent(filePath: string | null): boolean {
+    return filePath !== null && filePath.length > 0 && this.currentPath === filePath;
+  }
+
   async openAndPlay(filePath: string, seekSec: number | null = null): Promise<void> {
     if (this.currentPath === filePath && this.player !== null) {
       if (seekSec !== null) {

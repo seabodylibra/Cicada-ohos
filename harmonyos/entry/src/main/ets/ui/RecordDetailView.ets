@@ -509,31 +509,55 @@ export struct RecordDetailView {
         /* Bottom Floating Audio Playback Bar */
         if (this.app().store.existingAudioPath(this.sessionId) !== null) {
           Row({ space: 10 }) {
-            Button(this.app().player.playing ? '❚❚' : '▶')
-              .width(42).height(42).borderRadius(21)
-              .backgroundColor(this.p().accent).fontColor('#FFFFFF').fontSize(15)
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
+              if (this.app().player.isCurrent(this.app().store.existingAudioPath(this.sessionId)) && this.app().player.playing) {
+                Row({ space: 4 }) {
+                  Column()
+                    .width(4)
+                    .height(14)
+                    .borderRadius(1.5)
+                    .backgroundColor('#FFFFFF')
+                  Column()
+                    .width(4)
+                    .height(14)
+                    .borderRadius(1.5)
+                    .backgroundColor('#FFFFFF')
+                }
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
+              } else {
+                Polygon({ width: 13, height: 15 })
+                  .points([[0, 0], [13, 7.5], [0, 15]])
+                  .fill('#FFFFFF')
+                  .margin({ left: 2 })
+              }
+            }
+              .width(42)
+              .height(42)
+              .padding(0)
+              .backgroundColor(this.p().accent)
               .onClick(() => {
                 const path = this.app().store.existingAudioPath(this.sessionId);
                 if (path !== null) this.app().player.togglePlayPause(path).catch(() => {});
               })
 
-            Text(Languages.clock(this.app().player.positionMs / 1000))
+            Text(Languages.clock(this.app().player.isCurrent(this.app().store.existingAudioPath(this.sessionId)) ? this.app().player.positionMs / 1000 : 0))
               .fontSize(12).fontColor(this.p().secondary)
 
             Slider({
-              value: this.app().player.positionMs,
+              value: this.app().player.isCurrent(this.app().store.existingAudioPath(this.sessionId)) ? this.app().player.positionMs : 0,
               min: 0,
-              max: Math.max(1000, this.app().player.durationMs)
+              max: Math.max(1000, this.app().player.isCurrent(this.app().store.existingAudioPath(this.sessionId)) ? this.app().player.durationMs : Math.round(this.session()!.durationSeconds * 1000))
             })
               .layoutWeight(1)
               .selectedColor(this.p().accent)
               .onChange((val: number, mode: SliderChangeMode) => {
-                if (mode === SliderChangeMode.End) {
+                if (mode === SliderChangeMode.End && this.app().player.isCurrent(this.app().store.existingAudioPath(this.sessionId))) {
                   this.app().player.seekToSeconds(val / 1000);
                 }
               })
 
-            Text(Languages.clock(this.app().player.durationMs / 1000))
+            Text(Languages.clock(this.app().player.isCurrent(this.app().store.existingAudioPath(this.sessionId)) && this.app().player.durationMs > 0 ? this.app().player.durationMs / 1000 : this.session()!.durationSeconds))
               .fontSize(12).fontColor(this.p().tertiary)
 
             Button(`${this.app().player.speed}×`)

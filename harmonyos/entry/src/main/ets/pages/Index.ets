@@ -38,6 +38,16 @@ struct Index {
 
   onRevChanged(): void {
     this.checkPendingImport();
+    if (this.inLiveView && AppController.hasInstance()) {
+      const app = AppController.get();
+      if (!app.listen.listening && !app.importStatus.active) {
+        const sid = app.listen.sessionId;
+        this.inLiveView = false;
+        if (sid !== null && app.store.get(sid) !== null) {
+          this.selectSession(sid);
+        }
+      }
+    }
   }
 
   private checkPendingImport(): void {
@@ -114,7 +124,6 @@ struct Index {
           }
           .width(Math.min(400, Math.max(340, Math.round(this.windowWidth * 0.32))))
           .height('100%')
-          .padding({ left: 12, right: 6, top: this.topSafe + 6, bottom: this.bottomSafe + 8 })
 
           Column() {
             if (this.activeTab === 1) {

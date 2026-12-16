@@ -297,10 +297,14 @@ export struct LiveListeningView {
       .alignItems(VerticalAlign.Center)
 
       /* Audio level meter */
-      Progress({ value: Math.min(100, Math.round(this.app().listen.level * 500)), total: 100, type: ProgressType.Linear })
+      Progress({
+        value: Math.min(100, Math.round(Math.sqrt(Math.max(0, this.app().listen.level)) * 180)),
+        total: 100,
+        type: ProgressType.Linear
+      })
         .color(this.p().accent)
         .backgroundColor(this.p().divider)
-        .height(3)
+        .height(4)
         .width('100%')
 
       /* Status Banners (Offline recovery, Mic silenced, Problem, Silence Countdown) */

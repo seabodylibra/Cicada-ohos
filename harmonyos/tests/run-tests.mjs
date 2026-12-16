@@ -395,7 +395,7 @@ try {
     const listen = new ListenMod.ListenEngine(ling, translator, store, notes, settings);
     const src = new AudioMod.SilentAudioSource();
 
-    const sid = listen.start(src, 'mic');
+    const sid = await listen.start(src, 'mic');
     const speech = new Int16Array(16000 * 2);
     for (let i = 0; i < 16000 * 1.2; i++) {
       const env = 0.2 + 0.8 * Math.abs(Math.sin((2 * Math.PI * 3.5 * i) / 16000));
@@ -415,9 +415,47 @@ try {
     await listen.stop();
   });
 
-  await test('HarmonyOS regression guards: AssetStoreKit, WAV offset, provider sites, UI reactivity & EN strings', () => {
+  await test('HarmonyOS regression guards: AssetStoreKit, WAV offset, provider sites, UI reactivity & EN strings', async () => {
     const ks = fs.readFileSync(path.join(ohosDir, 'entry/src/main/ets/platform/SecureKeyStore.ets'), 'utf8');
     assert.ok(!ks.includes('asset.Tag.IS_PERSISTENT,'), 'SecureKeyStore must not set IS_PERSISTENT without restricted ACL');
+
+    const micSrc = fs.readFileSync(path.join(ohosDir, 'entry/src/main/ets/platform/MicAudioCapture.ets'), 'utf8');
+    assert.ok(micSrc.includes('SOURCE_TYPE_MIC'), 'MicAudioCapture must use SOURCE_TYPE_MIC primary profile');
+    assert.ok(micSrc.includes("cap.on('stateChange'"), 'MicAudioCapture must subscribe to stateChange');
+
+    const bgSrc = fs.readFileSync(path.join(ohosDir, 'entry/src/main/ets/platform/BackgroundRecorder.ets'), 'utf8');
+    assert.ok(!bgSrc.includes('createAVSession'), 'BackgroundKeepAlive must not activate playback AVSession during mic recording');
+
+    const floatSrc = fs.readFileSync(path.join(ohosDir, 'entry/src/main/ets/platform/FloatingSubtitleWindow.ets'), 'utf8');
+    assert.ok(floatSrc.includes('setWindowFocusable(false)'), 'FloatingSubtitleWindow must be non-focusable');
+
+    const napiSrc = fs.readFileSync(path.join(ohosDir, 'entry/src/main/cpp/cicada_napi.c'), 'utf8');
+    assert.ok(napiSrc.includes('micCapInfo.audioSampleRate = 0'), 'OH_AVScreenCapture inner playback must keep micCapInfo disabled');
+
+    const badStore = new StoreMod.SessionStore(new StoreMod.MemoryStorageBackend(), false);
+    const badLing = new LingMod.LingClient(new LingMod.MemoryKeyStore(), { send: async () => new LingMod.HttpResponse(200, '{}') });
+    const badListen = new ListenMod.ListenEngine(
+      badLing,
+      new TransMod.Translator(badLing, { send: async () => new LingMod.HttpResponse(200, '{}') }),
+      badStore,
+      new NotesMod.NotesEngine(badLing, badStore),
+      new SettingsMod.AppSettings()
+    );
+    const failingSource = {
+      onSamples: null,
+      onEnded: null,
+      async start() { throw new Error('device_busy'); },
+      stop() {}
+    };
+    let threw = false;
+    try {
+      await badListen.start(failingSource, 'mic');
+    } catch (_e) {
+      threw = true;
+    }
+    assert.equal(threw, true, 'ListenEngine.start must await and propagate async AudioSource.start failures');
+    assert.equal(badListen.listening, false, 'ListenEngine must reset listening state when start fails');
+    assert.equal(badStore.all().length, 0, 'ListenEngine must remove empty session when start fails');
 
     const bg = fs.readFileSync(path.join(ohosDir, 'entry/src/main/ets/platform/BackgroundRecorder.ets'), 'utf8');
     assert.ok(bg.includes('offset: 44 + this.dataBytes'), 'StreamingWavRecorder must write with explicit offset after header patches');

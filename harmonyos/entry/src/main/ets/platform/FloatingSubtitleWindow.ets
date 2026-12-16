@@ -59,6 +59,9 @@ export class FloatingSubtitleWindow {
       await sub.setUIContent('pages/FloatingSubtitlePage');
       await sub.setWindowBackgroundColor('#00000000');
       try {
+        await sub.setWindowFocusable(false);
+      } catch (_e) {}
+      try {
         await sub.setWindowPrivacyMode(!showInCapture);
       } catch (_e) {
         Log.d('floating: setWindowPrivacyMode not supported on this build');

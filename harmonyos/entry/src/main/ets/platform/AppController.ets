@@ -14,6 +14,7 @@ import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { i18n } from '@kit.LocalizationKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import native from 'libcicada_native.so';
 import { AudioSource, SAMPLE_RATE, Wav } from '../core/Audio';
@@ -173,6 +174,11 @@ export class AppController {
 
   private constructor(context: common.UIAbilityContext) {
     this.context = context;
+    Log.sink = (line: string): void => {
+      try {
+        hilog.info(0x3200, 'Cicada', '%{public}s', line);
+      } catch (_e) {}
+    };
     this.fs = new HarmonyFileSystem(context);
     this.keyStore = new SecureKeyStore();
     this.transport = new HarmonyHttpTransport();
@@ -366,17 +372,19 @@ export class AppController {
       source = micCap;
     }
 
+    let createdSessionId: string | null = null;
     try {
       await this.keepAlive.start();
-      const sessionId = this.listen.start(source, kind);
+      const session = this.store.begin();
+      createdSessionId = session.id;
+      let tap: ((pcm: Int16Array) => void) | null = null;
       if (this.settings.recordAudio) {
-        const wavPath = this.store.audioWavPath(sessionId);
+        const wavPath = this.store.audioWavPath(session.id);
         if (this.recorder.start(wavPath)) {
-          this.listen.tap = (pcm: Int16Array): void => this.recorder.write(pcm);
+          tap = (pcm: Int16Array): void => this.recorder.write(pcm);
         }
-      } else {
-        this.listen.tap = null;
       }
+      await this.listen.start(source, kind, session.id, tap);
 
       const watchCfg = new MeetingEndConfig(
         silenceModeOf(this.settings.silenceEnd),
@@ -385,12 +393,18 @@ export class AppController {
       );
       this.endWatch = new MeetingEndWatch(watchCfg, Date.now() / 1000.0);
       this.startTimers();
-      if (this.settings.overlay) {
+      if (this.settings.overlay && kind !== 'playback') {
         this.floatingWindow.show(this.settings.showInCapture).catch(() => {});
       }
       this.notifyUi();
       return true;
     } catch (err) {
+      Log.d(`listen: startListening failed ${err instanceof Error ? err.message : 'err'}`);
+      this.listen.tap = null;
+      this.recorder.stop();
+      if (createdSessionId !== null) {
+        this.store.end(createdSessionId);
+      }
       await this.keepAlive.stop();
       this.startError = kind === 'playback'
         ? Strings.L('系统内部音频采集未能启动，可切换为「面对面 / 麦克风」模式')
@@ -451,7 +465,7 @@ export class AppController {
     this.stopTimers();
     this.liveClockTimer = setInterval(() => {
       this.notifyUi();
-    }, 1000) as number;
+    }, 200) as number;
     this.endTickTimer = setInterval(() => {
       if (!this.listen.listening || this.endWatch === null || this.importStatus.active) return;
       const id = this.listen.sessionId;
@@ -664,7 +678,7 @@ export class AppController {
     src.onEnded = (): void => {
       this.stopListening().catch(() => {});
     };
-    this.listen.start(src, 'file', sessionId);
+    await this.listen.start(src, 'file', sessionId);
     this.notifyUi();
     return sessionId;
   }

@@ -155,10 +155,16 @@ export class ListenEngine {
     return this.settings.speakerVoices && this.speakers !== null && this.speakers.available;
   }
 
-  start(from: AudioSource, kind: string, existingSessionId: string | null = null): string {
+  async start(
+    from: AudioSource,
+    kind: string,
+    existingSessionId: string | null = null,
+    onTap: ((pcm: Int16Array) => void) | null = null
+  ): Promise<string> {
     if (this.listening && this.sessionId !== null) {
       return this.sessionId;
     }
+    const createdNew = existingSessionId === null || this.store.get(existingSessionId) === null;
     const session = existingSessionId !== null
       ? (this.store.get(existingSessionId) ?? this.store.begin())
       : this.store.begin();
@@ -185,8 +191,12 @@ export class ListenEngine {
     this.sayProblem = null;
     this.saidCount = 0;
     this.heardSeconds = 0.0;
+    this.level = 0.0;
     this.peak = 0.0;
     this.mineChunks = [];
+    if (onTap !== null) {
+      this.tap = onTap;
+    }
 
     this.notes.begin(session.id);
     if (this.speakers !== null) this.speakers.reset();
@@ -202,7 +212,22 @@ export class ListenEngine {
       this.onAudioChunk(pcm);
     };
     this.listening = true;
-    from.start();
+    try {
+      await from.start();
+    } catch (err) {
+      this.listening = false;
+      from.onSamples = null;
+      this.source = null;
+      this.segmenter = null;
+      this.tap = null;
+      this.sessionId = null;
+      this.sourceKind = null;
+      if (createdNew) {
+        this.store.end(session.id);
+      }
+      this.changed();
+      throw (err instanceof Error ? err : new Error('audio_start_failed'));
+    }
     Log.d(`listen: started ${session.id} source=${kind} target=${this.target}`);
     this.changed();
     return session.id;

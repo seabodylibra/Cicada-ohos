@@ -216,6 +216,8 @@ typedef struct {
     int32_t lastError;
     int32_t srcRate;
     int32_t srcChannels;
+    uint64_t bufCount;
+    int32_t peakAbs;
     bool running;
 } ScreenAudioCtx;
 
@@ -230,6 +232,8 @@ static ScreenAudioCtx g_screen = {
     .lastError = 0,
     .srcRate = 16000,
     .srcChannels = 1,
+    .bufCount = 0,
+    .peakAbs = 0,
     .running = false
 };
 
@@ -268,7 +272,8 @@ static void OnScreenStateChange(struct OH_AVScreenCapture *capture,
     if (stateCode == OH_SCREEN_CAPTURE_STATE_CANCELED ||
         stateCode == OH_SCREEN_CAPTURE_STATE_STOPPED_BY_USER ||
         stateCode == OH_SCREEN_CAPTURE_STATE_STOPPED_BY_CALL ||
-        stateCode == OH_SCREEN_CAPTURE_STATE_INTERRUPTED_BY_OTHER) {
+        stateCode == OH_SCREEN_CAPTURE_STATE_INTERRUPTED_BY_OTHER ||
+        stateCode == OH_SCREEN_CAPTURE_STATE_STOPPED_BY_USER_SWITCHES) {
         g_screen.running = false;
     }
     pthread_mutex_unlock(&g_screen.lock);
@@ -297,7 +302,30 @@ static void OnScreenDataAvailable(OH_AVScreenCapture *capture,
     int channels = g_screen.srcChannels > 0 ? g_screen.srcChannels : 2;
     int rate = g_screen.srcRate > 0 ? g_screen.srcRate : 48000;
     size_t frames = (size_t)attr.size / (sizeof(int16_t) * (size_t)channels);
-    RingPushMono16k((const int16_t *)(addr + attr.offset), frames, channels, rate);
+    const int16_t *pcm = (const int16_t *)(addr + attr.offset);
+    int32_t localPeak = 0;
+    size_t totalSamples = frames * (size_t)channels;
+    for (size_t i = 0; i < totalSamples; i++) {
+        int32_t a = pcm[i] < 0 ? -(int32_t)pcm[i] : (int32_t)pcm[i];
+        if (a > localPeak) localPeak = a;
+    }
+    RingPushMono16k(pcm, frames, channels, rate);
+
+    uint64_t countNow = 0;
+    int32_t peakNow = 0;
+    pthread_mutex_lock(&g_screen.lock);
+    g_screen.bufCount++;
+    if (localPeak > g_screen.peakAbs) g_screen.peakAbs = localPeak;
+    if (g_screen.bufCount == 1 || (g_screen.bufCount % 150) == 0) {
+        countNow = g_screen.bufCount;
+        peakNow = g_screen.peakAbs;
+        g_screen.peakAbs = 0;
+    }
+    pthread_mutex_unlock(&g_screen.lock);
+    if (countNow > 0) {
+        OH_LOG_INFO(LOG_APP, "AVScreenCapture inner audio: bufs=%{public}llu frames=%{public}zu peak=%{public}d",
+                    (unsigned long long)countNow, frames, peakNow);
+    }
 }
 
 static void StopScreenCaptureLocked(void) {
@@ -331,6 +359,8 @@ static napi_value ScreenAudioStart(napi_env env, napi_callback_info info) {
     g_screen.lastError = 0;
     g_screen.srcRate = rate > 0 ? rate : 48000;
     g_screen.srcChannels = channels > 0 ? channels : 2;
+    g_screen.bufCount = 0;
+    g_screen.peakAbs = 0;
 
     OH_AVScreenCapture *cap = OH_AVScreenCapture_Create();
     if (!cap) {
@@ -347,9 +377,8 @@ static napi_value ScreenAudioStart(napi_env env, napi_callback_info info) {
     cfg.audioInfo.innerCapInfo.audioSampleRate = g_screen.srcRate;
     cfg.audioInfo.innerCapInfo.audioChannels = g_screen.srcChannels;
     cfg.audioInfo.innerCapInfo.audioSource = OH_ALL_PLAYBACK;
-    cfg.audioInfo.micCapInfo.audioSampleRate = 16000;
-    cfg.audioInfo.micCapInfo.audioChannels = 1;
-    cfg.audioInfo.micCapInfo.audioSource = OH_MIC;
+    cfg.audioInfo.micCapInfo.audioSampleRate = 0;
+    cfg.audioInfo.micCapInfo.audioChannels = 0;
     cfg.videoInfo.videoCapInfo.videoFrameWidth = 0;
     cfg.videoInfo.videoCapInfo.videoFrameHeight = 0;
 
@@ -357,17 +386,19 @@ static napi_value ScreenAudioStart(napi_env env, napi_callback_info info) {
     OH_AVScreenCapture_SetErrorCallback(cap, OnScreenError, NULL);
     OH_AVScreenCapture_SetDataCallback(cap, OnScreenDataAvailable, NULL);
 
-    OH_AVScreenCapture_ContentFilter *filter = OH_AVScreenCapture_CreateContentFilter();
-    if (filter) {
-        OH_AVScreenCapture_ContentFilter_AddAudioContent(filter, OH_SCREEN_CAPTURE_CURRENT_APP_AUDIO);
-        OH_AVScreenCapture_ExcludeContent(cap, filter);
-    }
-
     OH_AVSCREEN_CAPTURE_ErrCode rc = OH_AVScreenCapture_Init(cap, cfg);
+    OH_AVScreenCapture_ContentFilter *filter = NULL;
     if (rc == AV_SCREEN_CAPTURE_ERR_OK) {
-        OH_AVScreenCapture_SetMicrophoneEnabled(cap, false);
+        filter = OH_AVScreenCapture_CreateContentFilter();
+        if (filter) {
+            OH_AVScreenCapture_ContentFilter_AddAudioContent(filter, OH_SCREEN_CAPTURE_CURRENT_APP_AUDIO);
+            OH_AVSCREEN_CAPTURE_ErrCode frc = OH_AVScreenCapture_ExcludeContent(cap, filter);
+            OH_LOG_INFO(LOG_APP, "AVScreenCapture ExcludeContent rc=%{public}d", (int)frc);
+        }
         rc = OH_AVScreenCapture_StartScreenCapture(cap);
     }
+    OH_LOG_INFO(LOG_APP, "AVScreenCapture Start rc=%{public}d rate=%{public}d ch=%{public}d",
+                (int)rc, g_screen.srcRate, g_screen.srcChannels);
 
     if (rc == AV_SCREEN_CAPTURE_ERR_OK) {
         g_screen.capture = cap;

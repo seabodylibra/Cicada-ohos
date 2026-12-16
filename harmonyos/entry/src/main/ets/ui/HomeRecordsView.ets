@@ -164,7 +164,7 @@ export struct HomeRecordsView {
           .height(34)
           .padding({ left: 12, right: 12 })
           .borderRadius(17)
-          .backgroundColor(this.isPadSidebar ? this.p().ground : this.p().card)
+          .backgroundColor(this.p().card)
           .fontColor(this.p().ink)
           .fontSize(13)
           .onClick(() => {
@@ -178,7 +178,7 @@ export struct HomeRecordsView {
             .height(34)
             .padding({ left: 12, right: 12 })
             .borderRadius(17)
-            .backgroundColor(this.settingsActive ? this.p().ink : this.p().ground)
+            .backgroundColor(this.settingsActive ? this.p().ink : this.p().card)
             .fontColor(this.settingsActive ? (this.isDark ? '#15171C' : '#FFFFFF') : this.p().ink)
             .fontSize(13)
             .fontWeight(this.settingsActive ? FontWeight.Bold : FontWeight.Normal)
@@ -211,7 +211,7 @@ export struct HomeRecordsView {
           .onChange((val: string) => { this.searchText = val; })
           .height(38)
           .borderRadius(12)
-          .backgroundColor(this.p().ground)
+          .backgroundColor(this.p().card)
           .fontColor(this.p().ink)
           .margin({ left: 14, right: 14, bottom: 8 })
       }
@@ -434,7 +434,7 @@ export struct HomeRecordsView {
             }
             .width('100%')
             .padding(this.isPadSidebar ? 14 : 18)
-            .backgroundColor(this.isPadSidebar ? this.p().ground : this.p().card)
+            .backgroundColor(this.p().card)
             .borderRadius(this.isPadSidebar ? 20 : 28)
             .alignItems(HorizontalAlign.Start)
           }
@@ -465,7 +465,7 @@ export struct HomeRecordsView {
             }
             .width('100%')
             .padding(14)
-            .backgroundColor(this.isPadSidebar ? this.p().ground : this.p().card)
+            .backgroundColor(this.p().card)
             .borderRadius(this.isPadSidebar ? 18 : 22)
           }
 
@@ -605,7 +605,7 @@ export struct HomeRecordsView {
           }
         }
         .width('100%')
-        .padding({ left: this.isPadSidebar ? 14 : 16, right: this.isPadSidebar ? 14 : 16, top: 4, bottom: this.isPadSidebar ? 24 : (this.bottomSafe + 108) })
+        .padding({ left: this.isPadSidebar ? 14 : 16, right: this.isPadSidebar ? 14 : 16, top: 4, bottom: this.isPadSidebar ? (this.bottomSafe + 24) : (this.bottomSafe + 108) })
       }
       .align(Alignment.Top)
       .layoutWeight(1)
@@ -613,8 +613,7 @@ export struct HomeRecordsView {
     }
     .width('100%')
     .height('100%')
-    .padding({ top: this.isPadSidebar ? 0 : this.topSafe })
-    .backgroundColor(this.isPadSidebar ? this.p().card : this.p().ground)
-    .borderRadius(this.isPadSidebar ? 24 : 0)
+    .padding({ top: this.topSafe })
+    .backgroundColor(this.p().ground)
   }
 }

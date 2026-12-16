@@ -20,9 +20,6 @@ export class SystemAudioCapture implements AudioSource {
     const rc = native.screenAudioStart(48000, 2);
     if (rc !== 0) {
       Log.d(`system audio: OH_AVScreenCapture start failed rc=${rc}`);
-      if (this.onEnded !== null) {
-        this.onEnded(`screen_capture_error_${rc}`);
-      }
       throw new Error(`screen_capture_error_${rc}`);
     }
     this.running = true;
@@ -35,8 +32,8 @@ export class SystemAudioCapture implements AudioSource {
   private poll(): void {
     if (!this.running) return;
     const st = native.screenAudioState();
-    /* State 1=CANCELED, 2=STOPPED_BY_USER, 3=INTERRUPTED_BY_OTHER, 4=STOPPED_BY_CALL */
-    if (!st.running && (st.state === 1 || st.state === 2 || st.state === 3 || st.state === 4 || st.error !== 0)) {
+    /* State 1=CANCELED, 2=STOPPED_BY_USER, 3=INTERRUPTED_BY_OTHER, 4=STOPPED_BY_CALL, 10=USER_SWITCHES */
+    if (!st.running && (st.state === 1 || st.state === 2 || st.state === 3 || st.state === 4 || st.state === 10 || st.error !== 0)) {
       const reason = st.state === 1 ? 'canceled' : (st.state === 2 ? 'stopped_by_user' : `error_${st.error}`);
       this.stop();
       if (this.onEnded !== null) {
