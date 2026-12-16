@@ -26,6 +26,7 @@ struct Index {
   @State showOnboarding: boolean = false;
   @State activeTab: number = 0; // 0 = records, 1 = settings
   @State inLiveView: boolean = false;
+  @State inSettingsSubPage: boolean = false;
   @State selectedSessionId: string = '';
 
   aboutToAppear(): void {
@@ -55,6 +56,10 @@ struct Index {
     return CicadaTheme.of(this.isDark);
   }
 
+  private L(key: string): string {
+    return this.rev >= 0 ? Strings.L(key) : Strings.L(key);
+  }
+
   private selectSession(id: string): void {
     this.selectedSessionId = id;
     AppStorage.setOrCreate('cicadaSelectedSessionId', id);
@@ -66,6 +71,10 @@ struct Index {
         OnboardingView({
           onFinish: () => {
             this.showOnboarding = false;
+          },
+          onOpenLive: () => {
+            this.showOnboarding = false;
+            this.inLiveView = true;
           }
         })
       } else if (this.inLiveView) {
@@ -91,7 +100,10 @@ struct Index {
                 this.activeTab = 0;
                 this.selectSession(sid);
               },
-              onOpenAiSettings: () => { this.activeTab = 1; }
+              onOpenAiSettings: () => {
+                AppStorage.setOrCreate('cicadaSettingsTarget', 'ai');
+                this.activeTab = 1;
+              }
             })
           }
           .width(360)
@@ -101,7 +113,8 @@ struct Index {
           Column() {
             if (this.activeTab === 1) {
               SettingsView({
-                onReopenOnboarding: () => { this.showOnboarding = true; }
+                onReopenOnboarding: () => { this.showOnboarding = true; },
+                onSubPageChange: (sub: boolean) => { this.inSettingsSubPage = sub; }
               })
             } else {
               RecordDetailView({
@@ -121,7 +134,8 @@ struct Index {
         /* Phone / Narrow Split-Screen Single-Pane Layout */
         if (this.activeTab === 1) {
           SettingsView({
-            onReopenOnboarding: () => { this.showOnboarding = true; }
+            onReopenOnboarding: () => { this.showOnboarding = true; },
+            onSubPageChange: (sub: boolean) => { this.inSettingsSubPage = sub; }
           })
         } else if (this.selectedSessionId.length > 0) {
           RecordDetailView({
@@ -140,10 +154,10 @@ struct Index {
         }
       }
 
-      /* Floating Bottom Navigation Pill (hidden during onboarding, live view, or phone detail view) */
-      if (!this.showOnboarding && !this.inLiveView && (CicadaTheme.isWide(this.windowWidth) || this.selectedSessionId.length === 0)) {
+      /* Floating Bottom Navigation Pill (hidden during onboarding, live view, phone detail view, or settings subpage) */
+      if (!this.showOnboarding && !this.inLiveView && !(this.activeTab === 1 && this.inSettingsSubPage) && (CicadaTheme.isWide(this.windowWidth) || this.selectedSessionId.length === 0)) {
         Row({ space: 6 }) {
-          Button(Strings.L('会议记录'))
+          Button(this.L('会议记录'))
             .height(44)
             .padding({ left: 22, right: 22 })
             .borderRadius(22)
@@ -151,9 +165,9 @@ struct Index {
             .fontWeight(this.activeTab === 0 ? FontWeight.Bold : FontWeight.Normal)
             .backgroundColor(this.activeTab === 0 ? this.p().ink : Color.Transparent)
             .fontColor(this.activeTab === 0 ? (this.isDark ? '#15171C' : '#FFFFFF') : this.p().secondary)
-            .onClick(() => { this.activeTab = 0; })
+            .onClick(() => { this.activeTab = 0; this.inSettingsSubPage = false; })
 
-          Button(Strings.L('设置'))
+          Button(this.L('设置'))
             .height(44)
             .padding({ left: 22, right: 22 })
             .borderRadius(22)

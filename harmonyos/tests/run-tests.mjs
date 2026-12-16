@@ -1,9 +1,3 @@
-/*
- * Automated test runner for Cicada-ohos pure ArkTS core modules (`entry/src/main/ets/core/*.ets`).
- * Transpiles the exact production .ets files in a temporary directory and runs comprehensive
- * unit tests + upstream Mac/Android fixture parity tests via Node.js.
- */
-
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -98,7 +92,6 @@ try {
     }
   }
 
-  /* 1. JSON & Upstream Session Round-trip */
   await test('JsonCodec: sorted keys, slash escaping, null omission, Mac formatting', () => {
     const m = new Map([
       ['z', JsonMod.JsonValue.str('a/b')],
@@ -127,7 +120,6 @@ try {
     assert.equal(session2.extra.size, session.extra.size);
   });
 
-  /* 2. Obsidian FolderExport Parity with upstream Tests/fixtures/folder-export */
   await test('FolderExportFormat: upstream cases.json (names, stems, escapes, collisions)', () => {
     const cases = JSON.parse(fs.readFileSync(path.join(repoRoot, 'Tests', 'fixtures', 'folder-export', 'cases.json'), 'utf8'));
     for (const [input, want] of cases.names) {
@@ -141,7 +133,7 @@ try {
       assert.equal(FolderMod.FolderExportFormat.fileName(c.stem, (n) => takenSet.has(n)), c.want);
     }
     const fixtureSession = ModelsMod.Session.read(fs.readFileSync(path.join(repoRoot, 'Tests', 'fixtures', 'folder-export', 'session.json'), 'utf8'));
-    const stem = FolderMod.FolderExportFormat.stem(fixtureSession, 480); // Asia/Shanghai = UTC+8
+    const stem = FolderMod.FolderExportFormat.stem(fixtureSession, 480);
     assert.equal(FolderMod.FolderExportFormat.fileName(stem, () => false), cases.fileName);
   });
 
@@ -152,7 +144,6 @@ try {
     assert.equal(actual, expected);
   });
 
-  /* 3. Export: Markdown, SRT, DOCX */
   await test('TranscriptExport: Markdown, SRT, and valid DOCX PKZIP structure', () => {
     const fixtureSession = ModelsMod.Session.read(fs.readFileSync(path.join(repoRoot, 'Tests', 'fixtures', 'folder-export', 'session.json'), 'utf8'));
     const md = ExportMod.TranscriptExport.markdown(fixtureSession);
@@ -161,14 +152,13 @@ try {
     const srt = ExportMod.TranscriptExport.srt(fixtureSession);
     assert.ok(srt.includes(' --> '));
     const docx = ExportMod.TranscriptExport.docx(fixtureSession);
-    assert.equal(docx[0], 0x50); // 'P'
-    assert.equal(docx[1], 0x4b); // 'K'
+    assert.equal(docx[0], 0x50);
+    assert.equal(docx[1], 0x4b);
     const text = Buffer.from(docx).toString('utf8');
     assert.ok(text.includes('[Content_Types].xml'));
     assert.ok(text.includes('word/document.xml'));
   });
 
-  /* 4. Strings & Localization (real upstream Resources/en.lproj) */
   await test('Strings: loads real upstream Resources/en.lproj Localizable.strings & stringsdict plurals', () => {
     const lprojRoot = path.join(ohosDir, 'entry', 'src', 'main', 'resources', 'rawfile', 'lproj');
     StringsMod.Strings.load('en-US', (rel) => {
@@ -182,11 +172,9 @@ try {
     assert.ok(oneMin.includes('1'));
     assert.ok(fiveMin.includes('5'));
     assert.notEqual(oneMin, fiveMin);
-    // Reset to Chinese for subsequent tests
     StringsMod.Strings.load('zh-Hans', () => null);
   });
 
-  /* 5. Languages & Support */
   await test('Languages: followSystemTarget, normalization, clock, script check, secret scrubbing', () => {
     assert.equal(SupportMod.Languages.followSystemTarget('en', ['zh-Hans']), 'zh-CN');
     assert.equal(SupportMod.Languages.followSystemTarget('zh-CN', ['zh-Hans']), 'en');
@@ -200,7 +188,6 @@ try {
     assert.equal(SupportMod.Log.scrub('leaked sk-or-v1-abcdef123456'), 'leaked sk-[REDACTED]');
   });
 
-  /* 6. Providers & AICheck */
   await test('Providers: LAN/private IP HTTP allowed, public HTTP blocked, catalog filtering, audioPart formats', () => {
     assert.equal(ProvidersMod.Providers.customBase('http://192.168.1.50:8000/v1'), 'http://192.168.1.50:8000/v1/');
     assert.equal(ProvidersMod.Providers.customBase('10.0.0.5:11434/v1'), 'http://10.0.0.5:11434/v1/');
@@ -238,7 +225,6 @@ try {
     assert.equal(AICheckMod.AICheck.balance(kObj, cObj), 0.4);
   });
 
-  /* 7. LingClient: 429 retry, JSON 400 fallback, hijack filter */
   await test('LingClient: JSON 400 fallback & hijack drop & 429 retry', async () => {
     let calls = 0;
     const keys = new LingMod.MemoryKeyStore();
@@ -260,7 +246,6 @@ try {
     assert.equal(calls, 3);
   });
 
-  /* 8. Audio WAV & Segmenter & VoiceGate */
   await test('Wav: encode/decode round-trip and 48kHz stereo resample to 16kHz mono', () => {
     const pcm = new Int16Array(1600);
     for (let i = 0; i < pcm.length; i++) pcm[i] = Math.trunc(Math.sin(i * 0.1) * 12000);
@@ -274,7 +259,6 @@ try {
     const segs = [];
     const seg = new SegMod.Segmenter(null);
     seg.onSegment = (s) => segs.push(s);
-    // Modulated speech-like burst (1.2s) + 0.8s silence
     const speech = new Int16Array(16000 * 2);
     for (let i = 0; i < 16000 * 1.2; i++) {
       const env = 0.2 + 0.8 * Math.abs(Math.sin((2 * Math.PI * 3.5 * i) / 16000));
@@ -286,7 +270,6 @@ try {
     assert.ok(segs[0].seconds >= 1.0);
   });
 
-  /* 9. Translator: parseHeard, noise filter, cleanTranslation */
   await test('Translator: parseHeard 3-line format, noise drop, </think> stripping', () => {
     const h = TransMod.Translator.parseHeard('LANG: en\nORIGINAL: Hello team.\nTRANSLATION: 大家好。', 'zh-CN', null, 1.5);
     assert.ok(h !== null);
@@ -297,7 +280,6 @@ try {
     assert.equal(TransMod.Translator.cleanTranslation('<think>reasoning</think>你好世界', 'zh-CN'), '你好世界');
   });
 
-  /* 10. NotesEngine: parse, carryTimes, 100+ min long lecture splitting */
   await test('NotesEngine: parse evidence timestamps & split 120-min lecture into parts', () => {
     const raw = JSON.stringify({
       title: '编译原理课程',
@@ -320,7 +302,6 @@ try {
     assert.equal(parsed.topics[0].pointTime(0), 22.0);
     assert.equal(parsed.todos[0].t, 45.0);
 
-    // 120-minute lecture (7200s) must split into 2 parts (> SPLIT_MINUTES=100)
     const longLines = [];
     for (let m = 0; m <= 120; m += 2) {
       longLines.push(new ModelsMod.TranscriptLine(`l${m}`, m * 60, 'them', `第${m}分钟内容`, null, 'zh-CN', 'en'));
@@ -331,7 +312,6 @@ try {
     assert.equal(parts[1].endExclusive, longLines.length);
   });
 
-  /* 11. Correction, PinyinTable (real pinyin.tsv), Vocabulary, LiveFixes */
   await test('Correction + PinyinTable + Vocabulary + LiveFixes undo', () => {
     const tsv = fs.readFileSync(path.join(ohosDir, 'entry', 'src', 'main', 'resources', 'rawfile', 'pinyin.tsv'), 'utf8');
     const loaded = CorrMod.PinyinTable.loadTsv(tsv);
@@ -356,7 +336,6 @@ try {
     assert.equal(store.line(s.id, 'l1').shown, '我们今天聊聊HarmonyOS');
   });
 
-  /* 12. Speakers: clustering & 5-line threshold & SpeakerNamer evidence */
   await test('Speakers: VoiceClusterer join/new & SpeakerLabels 5-line threshold & SpeakerNamer evidence', () => {
     const cl = new SpeakersMod.VoiceClusterer();
     const v1 = new Float32Array(256); v1[0] = 1.0;
@@ -378,7 +357,6 @@ try {
     assert.equal(guess.found.get(0).name, 'Alice');
   });
 
-  /* 13. Search, MeetingEndWatch, VoiceCatalog */
   await test('TranscriptSearch, MeetingEndWatch, VoiceCatalog', () => {
     const terms = SearchMod.TranscriptSearch.terms('Cicada', [new ModelsMod.NoteTerm('Cicada', 'app', ['西卡达'])]);
     assert.ok(terms.includes('西卡达'));
@@ -396,7 +374,6 @@ try {
     assert.ok(VoicesMod.VoiceCatalog.options('en', cfg).length >= 4);
   });
 
-  /* 14. ListenEngine End-to-End + Offline Recovery for 90-120 min lectures */
   await test('ListenEngine: end-to-end transcription & offline queue auto-recovery on reconnect', async () => {
     let online = false;
     const keys = new LingMod.MemoryKeyStore();
@@ -419,7 +396,6 @@ try {
     const src = new AudioMod.SilentAudioSource();
 
     const sid = listen.start(src, 'mic');
-    // Feed modulated speech while offline
     const speech = new Int16Array(16000 * 2);
     for (let i = 0; i < 16000 * 1.2; i++) {
       const env = 0.2 + 0.8 * Math.abs(Math.sin((2 * Math.PI * 3.5 * i) / 16000));
@@ -429,7 +405,6 @@ try {
     await new Promise((r) => setTimeout(r, 80));
     assert.equal(listen.offlinePendingCount, 1);
 
-    // Network comes back -> automatic recovery replays queued segment
     online = true;
     await listen.onNetworkRecovered();
     assert.equal(listen.offlinePendingCount, 0);
@@ -438,6 +413,46 @@ try {
     assert.equal(lines[0].original || lines[0].src, 'Welcome to HarmonyOS lecture.');
     assert.equal(lines[0].dst, '欢迎来到鸿蒙课程。');
     await listen.stop();
+  });
+
+  await test('HarmonyOS regression guards: AssetStoreKit, WAV offset, provider sites, UI reactivity & EN strings', () => {
+    const ks = fs.readFileSync(path.join(ohosDir, 'entry/src/main/ets/platform/SecureKeyStore.ets'), 'utf8');
+    assert.ok(!ks.includes('asset.Tag.IS_PERSISTENT,'), 'SecureKeyStore must not set IS_PERSISTENT without restricted ACL');
+
+    const bg = fs.readFileSync(path.join(ohosDir, 'entry/src/main/ets/platform/BackgroundRecorder.ets'), 'utf8');
+    assert.ok(bg.includes('offset: 44 + this.dataBytes'), 'StreamingWavRecorder must write with explicit offset after header patches');
+
+    for (const id of ['ling', 'openrouter', 'zenmux']) {
+      const p = ProvidersMod.Providers.named(id);
+      assert.ok(p.site && p.site.startsWith('https://'), `Provider ${id} must have signup/key URL`);
+    }
+
+    const uiFiles = [
+      'entry/src/main/ets/ui/SettingsView.ets',
+      'entry/src/main/ets/ui/OnboardingView.ets',
+      'entry/src/main/ets/ui/HomeRecordsView.ets',
+      'entry/src/main/ets/ui/LiveListeningView.ets',
+      'entry/src/main/ets/ui/RecordDetailView.ets',
+      'entry/src/main/ets/ui/NotesContentView.ets',
+      'entry/src/main/ets/pages/FloatingSubtitlePage.ets'
+    ];
+    for (const rel of uiFiles) {
+      const src = fs.readFileSync(path.join(ohosDir, rel), 'utf8');
+      const idx = src.search(/\n  @Builder\b|\n  build\(\)\s*\{/);
+      assert.ok(idx > 0, `build/@Builder found in ${rel}`);
+      const body = src.slice(idx);
+      assert.ok(!body.includes('Strings.L('), `${rel} render body must use reactive this.L()`);
+      assert.ok(!body.includes('Strings.LF('), `${rel} render body must use reactive this.LF()`);
+    }
+
+    StringsMod.Strings.load('en-US', (rel) => {
+      const raw = path.join(ohosDir, 'entry/src/main/resources/rawfile/lproj', rel);
+      return fs.existsSync(raw) ? fs.readFileSync(raw, 'utf8') : null;
+    });
+    assert.equal(StringsMod.Strings.L('服务商'), 'Provider');
+    assert.equal(StringsMod.Strings.L('测试连接'), 'Test Connection');
+    assert.equal(StringsMod.Strings.L('连通性诊断'), 'Connection Diagnostics');
+    assert.equal(StringsMod.Strings.L('打开 Ling 开放平台'), 'Open Ling platform');
   });
 
   console.log(`\nCicada-ohos test suite: ${passed} passed, ${failed} failed.`);

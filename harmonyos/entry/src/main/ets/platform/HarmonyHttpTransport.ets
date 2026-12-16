@@ -3,6 +3,7 @@
  * (@kit.NetworkKit connection) for automatic recovery when Wi-Fi or cellular reconnects.
  */
 
+import { BusinessError } from '@kit.BasicServicesKit';
 import { connection, http } from '@kit.NetworkKit';
 import { HttpResponse, HttpTransport } from '../core/LingClient';
 import { Log, Utf8Codec } from '../core/Support';
@@ -26,6 +27,8 @@ export class HarmonyHttpTransport implements HttpTransport {
       const options: http.HttpRequestOptions = {
         method: reqMethod,
         header: hdrObj,
+        usingCache: false,
+        usingProxy: true,
         connectTimeout: Math.min(timeoutMs, 10000),
         readTimeout: timeoutMs,
         expectDataType: expectBinary ? http.HttpDataType.ARRAY_BUFFER : http.HttpDataType.STRING
@@ -33,7 +36,14 @@ export class HarmonyHttpTransport implements HttpTransport {
       if (body !== null) {
         options.extraData = body;
       }
-      const res = await client.request(url, options);
+      let res: http.HttpResponse;
+      try {
+        res = await client.request(url, options);
+      } catch (err) {
+        const be = err as BusinessError;
+        Log.d(`http: request failed code=${be.code ?? 'err'} msg=${be.message ?? ''}`);
+        throw new Error(`HTTP error ${be.code ?? 'unknown'}: ${be.message ?? 'network failure'}`);
+      }
       const status = res.responseCode;
       let retryAfter: string | null = null;
       let contentType = 'application/json';

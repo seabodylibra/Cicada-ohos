@@ -20,6 +20,7 @@ export struct HomeRecordsView {
   @StorageProp('cicadaRev') rev: number = 0;
   @StorageProp('isDarkMode') isDark: boolean = false;
   @StorageProp('topSafeVp') topSafe: number = 38;
+  @StorageProp('bottomSafeVp') bottomSafe: number = 24;
   @StorageProp('cicadaSelectedSessionId') selectedSessionId: string = '';
 
   @State searchText: string = '';
@@ -30,6 +31,18 @@ export struct HomeRecordsView {
   onOpenLive: () => void = () => {};
   onOpenRecord: (sessionId: string) => void = () => {};
   onOpenAiSettings: () => void = () => {};
+
+  private app(): AppController {
+    return this.rev >= 0 ? AppController.get() : AppController.get();
+  }
+
+  private L(key: string): string {
+    return this.rev >= 0 ? Strings.L(key) : Strings.L(key);
+  }
+
+  private LF(key: string, ...args: Object[]): string {
+    return this.rev >= 0 ? Strings.LF(key, ...args) : Strings.LF(key, ...args);
+  }
 
   private p(): ColorPalette {
     return CicadaTheme.of(this.isDark);
@@ -59,9 +72,9 @@ export struct HomeRecordsView {
   }
 
   private targetLabel(): string {
-    const app = AppController.get();
+    const app = this.app();
     if (app.settings.target === 'system') {
-      return `${Strings.L('跟随系统')} (${Languages.targetDisplayName(app.settings.targetCode)})`;
+      return `${this.L('跟随系统')} (${Languages.targetDisplayName(app.settings.targetCode)})`;
     }
     return Languages.targetDisplayName(app.settings.target);
   }
@@ -69,27 +82,27 @@ export struct HomeRecordsView {
   @Builder
   TargetPickerSheet() {
     Column({ space: 10 }) {
-      Text(Strings.L('翻译目标语言'))
+      Text(this.L('翻译目标语言'))
         .fontSize(18)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.p().ink)
         .padding({ bottom: 4 })
 
       Row() {
-        Text(Strings.L('跟随系统'))
+        Text(this.L('跟随系统'))
           .fontSize(15)
           .fontColor(this.p().ink)
           .layoutWeight(1)
-        if (AppController.get().settings.target === 'system') {
+        if (this.app().settings.target === 'system') {
           Text('✓').fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.p().accent)
         }
       }
       .width('100%')
       .padding({ top: 12, bottom: 12, left: 14, right: 14 })
-      .backgroundColor(AppController.get().settings.target === 'system' ? this.p().accentPale : this.p().card)
+      .backgroundColor(this.app().settings.target === 'system' ? this.p().accentPale : this.p().card)
       .borderRadius(14)
       .onClick(() => {
-        const app = AppController.get();
+        const app = this.app();
         app.settings.target = 'system';
         app.saveSettings();
         this.showTargetPicker = false;
@@ -105,16 +118,16 @@ export struct HomeRecordsView {
             .fontSize(12)
             .fontColor(this.p().tertiary)
             .margin({ right: 8 })
-          if (AppController.get().settings.target === lang.code) {
+          if (this.app().settings.target === lang.code) {
             Text('✓').fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.p().accent)
           }
         }
         .width('100%')
         .padding({ top: 11, bottom: 11, left: 14, right: 14 })
-        .backgroundColor(AppController.get().settings.target === lang.code ? this.p().accentPale : this.p().card)
+        .backgroundColor(this.app().settings.target === lang.code ? this.p().accentPale : this.p().card)
         .borderRadius(14)
         .onClick(() => {
-          const app = AppController.get();
+          const app = this.app();
           app.settings.target = lang.code;
           app.saveSettings();
           this.showTargetPicker = false;
@@ -130,25 +143,25 @@ export struct HomeRecordsView {
     Column() {
       /* Top header */
       Row({ space: 10 }) {
-        Text(Strings.L('会议记录'))
+        Text(this.L('会议记录'))
           .fontSize(30)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.p().ink)
           .layoutWeight(1)
 
-        Button(Strings.L('导入'))
+        Button(this.L('导入'))
           .height(38)
           .borderRadius(19)
           .backgroundColor(this.p().card)
           .fontColor(this.p().ink)
           .fontSize(14)
           .onClick(() => {
-            AppController.get().pickAndImportAudio().then((id: string | null) => {
+            this.app().pickAndImportAudio().then((id: string | null) => {
               if (id !== null) this.onOpenLive();
             });
           })
 
-        Button(this.showSearch ? Strings.L('关闭') : Strings.L('搜索'))
+        Button(this.showSearch ? this.L('关闭') : this.L('搜索'))
           .height(38)
           .borderRadius(19)
           .backgroundColor(this.showSearch ? this.p().ink : this.p().card)
@@ -166,15 +179,15 @@ export struct HomeRecordsView {
       Scroll() {
         Column({ space: 14 }) {
           /* Active Import Card */
-          if (AppController.get().importStatus.active) {
+          if (this.app().importStatus.active) {
             Column({ space: 10 }) {
               Row({ space: 8 }) {
                 Row().width(8).height(8).borderRadius(4).backgroundColor(this.p().accent)
-                Text(Strings.L('正在转写'))
+                Text(this.L('正在转写'))
                   .fontSize(15)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.p().link)
-                Text(AppController.get().importStatus.fileName)
+                Text(this.app().importStatus.fileName)
                   .fontSize(14)
                   .fontColor(this.p().ink)
                   .maxLines(1)
@@ -184,8 +197,8 @@ export struct HomeRecordsView {
               .width('100%')
 
               Progress({
-                value: AppController.get().importStatus.doneSec,
-                total: Math.max(1, AppController.get().importStatus.totalSec),
+                value: this.app().importStatus.doneSec,
+                total: Math.max(1, this.app().importStatus.totalSec),
                 type: ProgressType.Linear
               })
                 .color(this.p().accent)
@@ -193,11 +206,11 @@ export struct HomeRecordsView {
                 .width('100%')
 
               Row({ space: 10 }) {
-                Text(`${Languages.clock(AppController.get().importStatus.doneSec)} / ${Languages.clock(AppController.get().importStatus.totalSec)}`)
+                Text(`${Languages.clock(this.app().importStatus.doneSec)} / ${Languages.clock(this.app().importStatus.totalSec)}`)
                   .fontSize(12)
                   .fontColor(this.p().secondary)
                   .layoutWeight(1)
-                Button(Strings.L('查看实时内容'))
+                Button(this.L('查看实时内容'))
                   .height(36)
                   .borderRadius(18)
                   .backgroundColor(this.p().ground)
@@ -211,18 +224,18 @@ export struct HomeRecordsView {
             .padding(18)
             .backgroundColor(this.p().card)
             .borderRadius(24)
-          } else if (AppController.get().listen.listening) {
+          } else if (this.app().listen.listening) {
             /* Active Live Listening Card */
             Column({ space: 10 }) {
               Row({ space: 8 }) {
                 Row().width(9).height(9).borderRadius(4.5).backgroundColor(this.p().accent)
-                Text(`${Strings.L('正在听')} · ${Languages.clock(AppController.get().listen.heardSeconds)}`)
+                Text(`${this.L('正在听')} · ${Languages.clock(this.app().listen.heardSeconds)}`)
                   .fontSize(15)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.p().link)
                   .layoutWeight(1)
-                if (AppController.get().keepAlive.isActive) {
-                  Text(Strings.L('后台保活中'))
+                if (this.app().keepAlive.isActive) {
+                  Text(this.L('后台保活中'))
                     .fontSize(11)
                     .fontColor(this.p().ok)
                     .backgroundColor(this.p().okPale)
@@ -232,13 +245,13 @@ export struct HomeRecordsView {
               }
               .width('100%')
 
-              Text(AppController.get().listen.sourceKind === 'playback'
-                ? `${Strings.L('手机里的声音')} · → ${Languages.targetDisplayName(AppController.get().settings.targetCode)}`
-                : `${Strings.L('面对面 / 麦克风')} · → ${Languages.targetDisplayName(AppController.get().settings.targetCode)}`)
+              Text(this.app().listen.sourceKind === 'playback'
+                ? `${this.L('手机里的声音')} · → ${Languages.targetDisplayName(this.app().settings.targetCode)}`
+                : `${this.L('面对面 / 麦克风')} · → ${Languages.targetDisplayName(this.app().settings.targetCode)}`)
                 .fontSize(13)
                 .fontColor(this.p().secondary)
 
-              Button(Strings.L('回到正在听'))
+              Button(this.L('回到正在听'))
                 .width('100%')
                 .height(48)
                 .borderRadius(24)
@@ -255,8 +268,8 @@ export struct HomeRecordsView {
           } else {
             /* Ready-to-Start Card */
             Column({ space: 14 }) {
-              if (AppController.get().autoEndedNotice !== null) {
-                Text(AppController.get().autoEndedNotice!)
+              if (this.app().autoEndedNotice !== null) {
+                Text(this.app().autoEndedNotice!)
                   .fontSize(13)
                   .fontColor(this.p().link)
                   .backgroundColor(this.p().accentPale)
@@ -267,46 +280,46 @@ export struct HomeRecordsView {
 
               /* Audio source segmented selector */
               Row({ space: 6 }) {
-                Button(Strings.L('面对面 / 麦克风'))
+                Button(this.L('面对面 / 麦克风'))
                   .layoutWeight(1)
                   .height(40)
                   .borderRadius(20)
-                  .fontSize(14)
-                  .fontWeight(AppController.get().settings.source === 'mic' ? FontWeight.Bold : FontWeight.Normal)
-                  .backgroundColor(AppController.get().settings.source === 'mic' ? this.p().ink : this.p().ground)
-                  .fontColor(AppController.get().settings.source === 'mic' ? (this.isDark ? '#15171C' : '#FFFFFF') : this.p().secondary)
+                  .fontSize(13)
+                  .fontWeight(this.app().settings.source === 'mic' ? FontWeight.Bold : FontWeight.Normal)
+                  .backgroundColor(this.app().settings.source === 'mic' ? this.p().ink : this.p().ground)
+                  .fontColor(this.app().settings.source === 'mic' ? (this.isDark ? '#15171C' : '#FFFFFF') : this.p().secondary)
                   .onClick(() => {
-                    const app = AppController.get();
+                    const app = this.app();
                     app.settings.source = 'mic';
                     app.saveSettings();
                   })
 
-                Button(Strings.L('手机里的声音'))
+                Button(this.L('手机里的声音'))
                   .layoutWeight(1)
                   .height(40)
                   .borderRadius(20)
-                  .fontSize(14)
-                  .fontWeight(AppController.get().settings.source === 'playback' ? FontWeight.Bold : FontWeight.Normal)
-                  .backgroundColor(AppController.get().settings.source === 'playback' ? this.p().ink : this.p().ground)
-                  .fontColor(AppController.get().settings.source === 'playback' ? (this.isDark ? '#15171C' : '#FFFFFF') : this.p().secondary)
+                  .fontSize(13)
+                  .fontWeight(this.app().settings.source === 'playback' ? FontWeight.Bold : FontWeight.Normal)
+                  .backgroundColor(this.app().settings.source === 'playback' ? this.p().ink : this.p().ground)
+                  .fontColor(this.app().settings.source === 'playback' ? (this.isDark ? '#15171C' : '#FFFFFF') : this.p().secondary)
                   .onClick(() => {
-                    const app = AppController.get();
+                    const app = this.app();
                     app.settings.source = 'playback';
                     app.saveSettings();
                   })
               }
               .width('100%')
 
-              Text(AppController.get().settings.source === 'mic'
-                ? Strings.L('采集麦克风现场发言，支持课堂 90–120 分钟后台连续录音、声纹分人与按住说话面对面同传。')
-                : Strings.L('通过原生 OH_AVScreenCapture 采集手机播放的课程/直播声音（通话与加密音轨可能被系统屏蔽）。'))
+              Text(this.app().settings.source === 'mic'
+                ? this.L('采集麦克风现场发言，支持课堂 90–120 分钟后台连续录音、声纹分人与按住说话面对面同传。')
+                : this.L('通过原生 OH_AVScreenCapture 采集手机播放的课程/直播声音（通话与加密音轨可能被系统屏蔽）。'))
                 .fontSize(13)
                 .lineHeight(20)
                 .fontColor(this.p().secondary)
 
               /* Language pill */
               Row({ space: 8 }) {
-                Text(`${Strings.L('自动识别')}  →  ${this.targetLabel()}`)
+                Text(`${this.L('自动识别')}  →  ${this.targetLabel()}`)
                   .fontSize(14)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.p().ink)
@@ -325,8 +338,8 @@ export struct HomeRecordsView {
                 dragBar: true
               })
 
-              if (AppController.get().startError !== null) {
-                Text(AppController.get().startError!)
+              if (this.app().startError !== null) {
+                Text(this.app().startError!)
                   .fontSize(13)
                   .fontColor(this.p().danger)
                   .backgroundColor(this.p().dangerPale)
@@ -336,7 +349,7 @@ export struct HomeRecordsView {
               }
 
               /* Primary Start CTA */
-              Button(Strings.L('开始听'))
+              Button(this.L('开始听'))
                 .width('100%')
                 .height(54)
                 .borderRadius(27)
@@ -345,14 +358,14 @@ export struct HomeRecordsView {
                 .fontSize(17)
                 .fontWeight(FontWeight.Bold)
                 .onClick(async () => {
-                  const ok = await AppController.get().startListening(AppController.get().settings.source);
+                  const ok = await this.app().startListening(this.app().settings.source);
                   if (ok) {
                     this.onOpenLive();
                   }
                 })
 
               Row({ space: 10 }) {
-                Button(Strings.L('导入录音转写'))
+                Button(this.L('导入录音转写'))
                   .layoutWeight(1)
                   .height(40)
                   .borderRadius(20)
@@ -360,11 +373,11 @@ export struct HomeRecordsView {
                   .fontColor(this.p().ink)
                   .fontSize(13)
                   .onClick(() => {
-                    AppController.get().pickAndImportAudio().then((id: string | null) => {
+                    this.app().pickAndImportAudio().then((id: string | null) => {
                       if (id !== null) this.onOpenLive();
                     });
                   })
-                Button(Strings.L('试听示例会议'))
+                Button(this.L('试听示例会议'))
                   .layoutWeight(1)
                   .height(40)
                   .borderRadius(20)
@@ -372,7 +385,7 @@ export struct HomeRecordsView {
                   .fontColor(this.p().ink)
                   .fontSize(13)
                   .onClick(() => {
-                    AppController.get().playBundledSample().then((id: string | null) => {
+                    this.app().playBundledSample().then((id: string | null) => {
                       if (id !== null) this.onOpenLive();
                     });
                   })
@@ -387,21 +400,21 @@ export struct HomeRecordsView {
           }
 
           /* AI Key / Health Banner */
-          if (!AppController.get().ling.hasKey || AppController.get().ling.blocking !== null) {
+          if (!this.app().ling.hasKey || this.app().ling.blocking !== null) {
             Row({ space: 12 }) {
               Column({ space: 3 }) {
-                Text(!AppController.get().ling.hasKey ? Strings.L('尚未配置 AI 服务 Key') : AppController.get().ling.blocking!)
+                Text(!this.app().ling.hasKey ? this.L('尚未配置 AI 服务 Key') : this.app().ling.blocking!)
                   .fontSize(14)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.p().link)
-                Text(Strings.L('支持 Ling、OpenRouter、ZenMux 及 OpenAI 兼容自建服务'))
+                Text(this.L('支持 Ling、OpenRouter、ZenMux 及 OpenAI 兼容自建服务'))
                   .fontSize(12)
                   .fontColor(this.p().secondary)
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
 
-              Button(Strings.L('去设置'))
+              Button(this.L('去设置'))
                 .height(36)
                 .borderRadius(18)
                 .backgroundColor(this.p().accentPale)
@@ -419,7 +432,7 @@ export struct HomeRecordsView {
           /* Search & Filter bar */
           if (this.showSearch) {
             Column({ space: 10 }) {
-              TextInput({ placeholder: Strings.L('搜索会议、人名、术语、全文内容…'), text: this.searchText })
+              TextInput({ placeholder: this.L('搜索会议、人名、术语、全文内容…'), text: this.searchText })
                 .onChange((val: string) => { this.searchText = val; })
                 .height(44)
                 .borderRadius(22)
@@ -427,7 +440,7 @@ export struct HomeRecordsView {
                 .fontColor(this.p().ink)
 
               Row({ space: 8 }) {
-                ForEach([['all', Strings.L('全部')], ['notes', Strings.L('有纪要')], ['todos', Strings.L('有待办')]], (item: string[]) => {
+                ForEach([['all', this.L('全部')], ['notes', this.L('有纪要')], ['todos', this.L('有待办')]], (item: string[]) => {
                   Text(item[1])
                     .fontSize(13)
                     .fontWeight(this.filterMode === item[0] ? FontWeight.Bold : FontWeight.Normal)
@@ -445,10 +458,10 @@ export struct HomeRecordsView {
           /* History List */
           if (this.filteredSessions().length === 0) {
             Column({ space: 6 }) {
-              Text(this.searchText.length > 0 ? Strings.L('没有匹配的会议记录') : Strings.L('还没有会议记录'))
+              Text(this.searchText.length > 0 ? this.L('没有匹配的会议记录') : this.L('还没有会议记录'))
                 .fontSize(15)
                 .fontColor(this.p().secondary)
-              Text(Strings.L('点击上方「开始听」或「导入录音转写」开始你的第一场记录'))
+              Text(this.L('点击上方「开始听」或「导入录音转写」开始你的第一场记录'))
                 .fontSize(13)
                 .fontColor(this.p().tertiary)
             }
@@ -457,7 +470,7 @@ export struct HomeRecordsView {
             .alignItems(HorizontalAlign.Center)
           } else {
             Column({ space: 8 }) {
-              Text(`${Strings.L('最近记录')} (${this.filteredSessions().length})`)
+              Text(`${this.L('最近记录')} (${this.filteredSessions().length})`)
                 .fontSize(13)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.p().secondary)
@@ -466,7 +479,7 @@ export struct HomeRecordsView {
               ForEach(this.filteredSessions(), (s: Session) => {
                 Column({ space: 6 }) {
                   Row({ space: 8 }) {
-                    if (AppController.get().store.liveId === s.id) {
+                    if (this.app().store.liveId === s.id) {
                       Row().width(8).height(8).borderRadius(4).backgroundColor(this.p().accent)
                     }
                     Text(SessionStore.displayTitle(s))
@@ -499,7 +512,7 @@ export struct HomeRecordsView {
                       .fontColor(this.p().tertiary)
 
                     if (s.hasAudio) {
-                      Text(Strings.L('有录音'))
+                      Text(this.L('有录音'))
                         .fontSize(11)
                         .fontColor(this.p().body)
                         .backgroundColor(this.p().ground)
@@ -507,7 +520,7 @@ export struct HomeRecordsView {
                         .borderRadius(6)
                     }
                     if (s.sourceFile !== null) {
-                      Text(Strings.L('导入'))
+                      Text(this.L('导入'))
                         .fontSize(11)
                         .fontColor(this.p().body)
                         .backgroundColor(this.p().ground)
@@ -522,7 +535,7 @@ export struct HomeRecordsView {
                         .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                         .borderRadius(6)
                     }
-                    if (AppController.get().folderExport.exportedFileFor(s.id) !== null) {
+                    if (this.app().folderExport.exportedFileFor(s.id) !== null) {
                       Text('Obsidian ✓')
                         .fontSize(11)
                         .fontColor(this.p().ok)
@@ -539,7 +552,7 @@ export struct HomeRecordsView {
                 .borderRadius(20)
                 .alignItems(HorizontalAlign.Start)
                 .onClick(() => {
-                  if (AppController.get().store.liveId === s.id) {
+                  if (this.app().store.liveId === s.id) {
                     this.onOpenLive();
                   } else {
                     this.onOpenRecord(s.id);
@@ -552,7 +565,7 @@ export struct HomeRecordsView {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 6, bottom: 100 })
+        .padding({ left: 16, right: 16, top: 6, bottom: this.bottomSafe + 108 })
       }
       .layoutWeight(1)
       .width('100%')

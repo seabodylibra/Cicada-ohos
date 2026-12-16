@@ -45,6 +45,18 @@ export struct RecordDetailView {
   onDeleted: () => void = () => {};
   onRetranscribeStarted: () => void = () => {};
 
+  private app(): AppController {
+    return this.rev >= 0 ? AppController.get() : AppController.get();
+  }
+
+  private L(key: string): string {
+    return this.rev >= 0 ? Strings.L(key) : Strings.L(key);
+  }
+
+  private LF(key: string, ...args: Object[]): string {
+    return this.rev >= 0 ? Strings.LF(key, ...args) : Strings.LF(key, ...args);
+  }
+
   private p(): ColorPalette {
     return CicadaTheme.of(this.isDark);
   }
@@ -87,67 +99,67 @@ export struct RecordDetailView {
   @Builder
   ExportSheet() {
     Column({ space: 10 }) {
-      Text(Strings.L('导出与操作'))
+      Text(this.L('导出与操作'))
         .fontSize(18)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.p().ink)
         .padding({ bottom: 4 })
 
-      Button(Strings.L('导出 Markdown (.md)'))
+      Button(this.L('导出 Markdown (.md)'))
         .width('100%').height(46).borderRadius(23).backgroundColor(this.p().card).fontColor(this.p().ink)
         .onClick(async () => {
           const s = this.session();
           this.showExportSheet = false;
           if (s !== null) {
-            const ok = await AppController.get().folderExport.saveSingleFile(s, 'md');
-            this.flashToast(ok ? Strings.L('已导出 Markdown') : Strings.L('已取消导出'));
+            const ok = await this.app().folderExport.saveSingleFile(s, 'md');
+            this.flashToast(ok ? this.L('已导出 Markdown') : this.L('已取消导出'));
           }
         })
 
-      Button(Strings.L('导出字幕 SRT (.srt)'))
+      Button(this.L('导出字幕 SRT (.srt)'))
         .width('100%').height(46).borderRadius(23).backgroundColor(this.p().card).fontColor(this.p().ink)
         .onClick(async () => {
           const s = this.session();
           this.showExportSheet = false;
           if (s !== null) {
-            const ok = await AppController.get().folderExport.saveSingleFile(s, 'srt');
-            this.flashToast(ok ? Strings.L('已导出 SRT 字幕') : Strings.L('已取消导出'));
+            const ok = await this.app().folderExport.saveSingleFile(s, 'srt');
+            this.flashToast(ok ? this.L('已导出 SRT 字幕') : this.L('已取消导出'));
           }
         })
 
-      Button(Strings.L('导出 Word 文档 (.docx)'))
+      Button(this.L('导出 Word 文档 (.docx)'))
         .width('100%').height(46).borderRadius(23).backgroundColor(this.p().card).fontColor(this.p().ink)
         .onClick(async () => {
           const s = this.session();
           this.showExportSheet = false;
           if (s !== null) {
-            const ok = await AppController.get().folderExport.saveSingleFile(s, 'docx');
-            this.flashToast(ok ? Strings.L('已导出 Word 文档') : Strings.L('已取消导出'));
+            const ok = await this.app().folderExport.saveSingleFile(s, 'docx');
+            this.flashToast(ok ? this.L('已导出 Word 文档') : this.L('已取消导出'));
           }
         })
 
-      if (AppController.get().settings.exportOn && AppController.get().settings.exportFolder.length > 0) {
-        Button(Strings.L('同步到 Obsidian 授权文件夹'))
+      if (this.app().settings.exportOn && this.app().settings.exportFolder.length > 0) {
+        Button(this.L('同步到 Obsidian 授权文件夹'))
           .width('100%').height(46).borderRadius(23).backgroundColor(this.p().accentPale).fontColor(this.p().link).fontWeight(FontWeight.Bold)
           .onClick(async () => {
             this.showExportSheet = false;
-            const ok = await AppController.get().folderExport.exportSessionToAuthorizedFolder(this.sessionId);
-            this.flashToast(ok ? Strings.L('已同步到 Obsidian 目录') : Strings.L('同步失败，请在设置中检查授权目录'));
+            const ok = await this.app().folderExport.exportSessionToAuthorizedFolder(this.sessionId);
+            this.flashToast(ok ? this.L('已同步到 Obsidian 目录') : this.L('同步失败，请在设置中检查授权目录'));
           })
       }
 
-      Button(Strings.L('复制 Markdown 到剪贴板'))
+      Button(this.L('复制 Markdown 到剪贴板'))
         .width('100%').height(46).borderRadius(23).backgroundColor(this.p().card).fontColor(this.p().ink)
         .onClick(() => {
           const s = this.session();
           this.showExportSheet = false;
           if (s !== null) {
-            const ok = AppController.get().copySessionMarkdown(s);
-            this.flashToast(ok ? Strings.L('已复制 Markdown') : Strings.L('复制失败'));
+            const ok = this.app().copySessionMarkdown(s);
+            this.flashToast(ok ? this.L('已复制 Markdown') : this.L('复制失败'));
           }
         })
 
-      Button(Strings.L('重命名会议'))
+      Button(this.L('重命名会议'))
         .width('100%').height(46).borderRadius(23).backgroundColor(this.p().card).fontColor(this.p().ink)
         .onClick(() => {
           const s = this.session();
@@ -158,23 +170,23 @@ export struct RecordDetailView {
           }
         })
 
-      if (AppController.get().store.existingAudioPath(this.sessionId) !== null) {
-        Button(Strings.L('使用原始录音重新转写'))
+      if (this.app().store.existingAudioPath(this.sessionId) !== null) {
+        Button(this.L('使用原始录音重新转写'))
           .width('100%').height(46).borderRadius(23).backgroundColor(this.p().card).fontColor(this.p().link)
           .onClick(async () => {
             this.showExportSheet = false;
-            const ok = await AppController.get().retranscribeSession(this.sessionId);
+            const ok = await this.app().retranscribeSession(this.sessionId);
             if (ok) this.onRetranscribeStarted();
-            else this.flashToast(Strings.L('无法开始重新转写，请检查 API Key 或当前是否有任务运行'));
+            else this.flashToast(this.L('无法开始重新转写，请检查 API Key 或当前是否有任务运行'));
           })
       }
 
-      Button(Strings.L('删除这场记录'))
+      Button(this.L('删除这场记录'))
         .width('100%').height(46).borderRadius(23).backgroundColor(this.p().dangerPale).fontColor(this.p().danger).fontWeight(FontWeight.Bold)
         .onClick(() => {
           this.showExportSheet = false;
-          AppController.get().player.stopPlayback().catch(() => {});
-          AppController.get().store.delete(this.sessionId);
+          this.app().player.stopPlayback().catch(() => {});
+          this.app().store.delete(this.sessionId);
           this.onDeleted();
         })
     }
@@ -186,19 +198,19 @@ export struct RecordDetailView {
   @Builder
   RenameSheet() {
     Column({ space: 14 }) {
-      Text(Strings.L('重命名会议'))
+      Text(this.L('重命名会议'))
         .fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.p().ink)
-      TextInput({ placeholder: Strings.L('输入新标题（留空恢复自动标题）'), text: this.renameInput })
+      TextInput({ placeholder: this.L('输入新标题（留空恢复自动标题）'), text: this.renameInput })
         .onChange((v: string) => { this.renameInput = v; })
         .height(48).borderRadius(14).backgroundColor(this.p().card).fontColor(this.p().ink)
       Row({ space: 10 }) {
-        Button(Strings.L('取消'))
+        Button(this.L('取消'))
           .layoutWeight(1).height(44).borderRadius(22).backgroundColor(this.p().card).fontColor(this.p().secondary)
           .onClick(() => { this.showRenameSheet = false; })
-        Button(Strings.L('保存'))
+        Button(this.L('保存'))
           .layoutWeight(1).height(44).borderRadius(22).backgroundColor(this.p().ink).fontColor(this.isDark ? '#15171C' : '#FFFFFF').fontWeight(FontWeight.Bold)
           .onClick(() => {
-            AppController.get().store.rename(this.sessionId, this.renameInput);
+            this.app().store.rename(this.sessionId, this.renameInput);
             this.showRenameSheet = false;
           })
       }
@@ -210,7 +222,7 @@ export struct RecordDetailView {
   @Builder
   TranscriptList(s: Session) {
     Column({ space: 10 }) {
-      TextInput({ placeholder: Strings.L('搜索本场文字与术语变体…'), text: this.searchQuery })
+      TextInput({ placeholder: this.L('搜索本场文字与术语变体…'), text: this.searchQuery })
         .onChange((val: string) => { this.searchQuery = val; })
         .height(40)
         .borderRadius(20)
@@ -219,16 +231,16 @@ export struct RecordDetailView {
 
       if (this.editingSpeakerVoice >= 0) {
         Row({ space: 8 }) {
-          TextInput({ placeholder: Strings.L('输入说话人姓名'), text: this.speakerNameInput })
+          TextInput({ placeholder: this.L('输入说话人姓名'), text: this.speakerNameInput })
             .onChange((v: string) => { this.speakerNameInput = v; })
             .layoutWeight(1).height(40).borderRadius(12).backgroundColor(this.p().ground).fontColor(this.p().ink)
-          Button(Strings.L('保存'))
+          Button(this.L('保存'))
             .height(38).borderRadius(19).backgroundColor(this.p().ink).fontColor(this.isDark ? '#15171C' : '#FFFFFF').fontSize(13)
             .onClick(() => {
-              AppController.get().store.setVoiceName(s.id, this.editingSpeakerVoice, this.speakerNameInput.trim().length > 0 ? this.speakerNameInput : null);
+              this.app().store.setVoiceName(s.id, this.editingSpeakerVoice, this.speakerNameInput.trim().length > 0 ? this.speakerNameInput : null);
               this.editingSpeakerVoice = -1;
             })
-          Button(Strings.L('取消'))
+          Button(this.L('取消'))
             .height(38).borderRadius(19).backgroundColor(this.p().ground).fontColor(this.p().secondary).fontSize(13)
             .onClick(() => { this.editingSpeakerVoice = -1; })
         }
@@ -237,7 +249,7 @@ export struct RecordDetailView {
 
       if (this.editingLineId.length > 0) {
         Column({ space: 8 }) {
-          Text(Strings.L('修正识别文本'))
+          Text(this.L('修正识别文本'))
             .fontSize(13).fontWeight(FontWeight.Bold).fontColor(this.p().ink)
           TextInput({ text: this.editingLineText })
             .onChange((v: string) => { this.editingLineText = v; })
@@ -245,21 +257,21 @@ export struct RecordDetailView {
           Row({ space: 12 }) {
             Row({ space: 4 }) {
               Checkbox().select(this.editEverywhere).onChange((v: boolean) => { this.editEverywhere = v; })
-              Text(Strings.L('替换整场同词')).fontSize(12).fontColor(this.p().body)
+              Text(this.L('替换整场同词')).fontSize(12).fontColor(this.p().body)
             }
             Row({ space: 4 }) {
               Checkbox().select(this.editLearnVocab).onChange((v: boolean) => { this.editLearnVocab = v; })
-              Text(Strings.L('记进词表')).fontSize(12).fontColor(this.p().body)
+              Text(this.L('记进词表')).fontSize(12).fontColor(this.p().body)
             }
           }
           Row({ space: 8 }) {
-            Button(Strings.L('取消'))
+            Button(this.L('取消'))
               .layoutWeight(1).height(36).borderRadius(18).backgroundColor(this.p().ground).fontColor(this.p().secondary).fontSize(13)
               .onClick(() => { this.editingLineId = ''; })
-            Button(Strings.L('应用修正'))
+            Button(this.L('应用修正'))
               .layoutWeight(1).height(36).borderRadius(18).backgroundColor(this.p().accent).fontColor('#FFFFFF').fontSize(13).fontWeight(FontWeight.Bold)
               .onClick(() => {
-                const count = AppController.get().fixes.edit(this.editingLineId, s.id, this.editingLineText, this.editEverywhere, this.editLearnVocab);
+                const count = this.app().fixes.edit(this.editingLineId, s.id, this.editingLineText, this.editEverywhere, this.editLearnVocab);
                 this.editingLineId = '';
                 if (count > 0) this.flashToast(`已修正 ${count} 处`);
               })
@@ -284,7 +296,7 @@ export struct RecordDetailView {
               .padding({ left: 7, right: 7, top: 2, bottom: 2 })
               .borderRadius(6)
             Blank()
-            Text(Strings.L('纠错'))
+            Text(this.L('纠错'))
               .fontSize(12)
               .fontColor(this.p().tertiary)
               .onClick(() => {
@@ -322,7 +334,7 @@ export struct RecordDetailView {
     Column() {
       if (this.session() === null) {
         Column({ space: 8 }) {
-          Text(Strings.L('选择一场会议查看纪要与文字记录'))
+          Text(this.L('选择一场会议查看纪要与文字记录'))
             .fontSize(15)
             .fontColor(this.p().secondary)
         }
@@ -346,7 +358,7 @@ export struct RecordDetailView {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
 
-          Button(Strings.L('导出 / 更多'))
+          Button(this.L('导出 / 更多'))
             .height(36).borderRadius(18).backgroundColor(this.p().ground).fontColor(this.p().ink).fontSize(13)
             .onClick(() => { this.showExportSheet = true; })
             .bindSheet($$this.showExportSheet, this.ExportSheet(), {
@@ -409,11 +421,11 @@ export struct RecordDetailView {
 
               /* Regenerate Notes button when empty or outdated */
               Row({ space: 8 }) {
-                Button(AppController.get().notes.generating === this.sessionId ? Strings.L('正在生成纪要…') : Strings.L('重新生成纪要'))
+                Button(this.app().notes.generating === this.sessionId ? this.L('正在生成纪要…') : this.L('重新生成纪要'))
                   .height(34).borderRadius(17).backgroundColor(this.p().accentPale).fontColor(this.p().link).fontSize(12).fontWeight(FontWeight.Bold)
-                  .enabled(AppController.get().notes.generating !== this.sessionId)
+                  .enabled(this.app().notes.generating !== this.sessionId)
                   .onClick(() => {
-                    AppController.get().notes.generate(this.sessionId).catch(() => {});
+                    this.app().notes.generate(this.sessionId).catch(() => {});
                   })
               }
             }
@@ -424,12 +436,12 @@ export struct RecordDetailView {
             if (CicadaTheme.isWide(this.windowWidth)) {
               Row({ space: 18 }) {
                 Column({ space: 8 }) {
-                  Text(Strings.L('AI 纪要'))
+                  Text(this.L('AI 纪要'))
                     .fontSize(14).fontWeight(FontWeight.Bold).fontColor(this.p().secondary)
                   NotesContentView({
                     notes: this.session()!.notes !== null ? SpeakerLabels.named(this.session()!.notes!, SpeakerLabels.names(this.session()!)) : null,
                     isLive: false,
-                    isUpdating: AppController.get().notes.generating === this.sessionId,
+                    isUpdating: this.app().notes.generating === this.sessionId,
                     onSeekTime: (sec: number): void => this.seekAudio(sec)
                   })
                 }
@@ -437,7 +449,7 @@ export struct RecordDetailView {
                 .alignItems(HorizontalAlign.Start)
 
                 Column({ space: 8 }) {
-                  Text(`${Strings.L('文字记录')} · ${this.session()!.lines.length} 句`)
+                  Text(`${this.L('文字记录')} · ${this.session()!.lines.length} 句`)
                     .fontSize(14).fontWeight(FontWeight.Bold).fontColor(this.p().secondary)
                   this.TranscriptList(this.session()!)
                 }
@@ -448,13 +460,13 @@ export struct RecordDetailView {
               .alignItems(VerticalAlign.Top)
             } else {
               Row({ space: 8 }) {
-                Button(Strings.L('纪要'))
+                Button(this.L('纪要'))
                   .layoutWeight(1).height(38).borderRadius(19).fontSize(14)
                   .fontWeight(this.activeTab === 0 ? FontWeight.Bold : FontWeight.Normal)
                   .backgroundColor(this.activeTab === 0 ? this.p().ink : this.p().ground)
                   .fontColor(this.activeTab === 0 ? (this.isDark ? '#15171C' : '#FFFFFF') : this.p().secondary)
                   .onClick(() => { this.activeTab = 0; })
-                Button(`${Strings.L('文字记录')} · ${this.session()!.lines.length}`)
+                Button(`${this.L('文字记录')} · ${this.session()!.lines.length}`)
                   .layoutWeight(1).height(38).borderRadius(19).fontSize(14)
                   .fontWeight(this.activeTab === 1 ? FontWeight.Bold : FontWeight.Normal)
                   .backgroundColor(this.activeTab === 1 ? this.p().ink : this.p().ground)
@@ -467,7 +479,7 @@ export struct RecordDetailView {
                 NotesContentView({
                   notes: this.session()!.notes !== null ? SpeakerLabels.named(this.session()!.notes!, SpeakerLabels.names(this.session()!)) : null,
                   isLive: false,
-                  isUpdating: AppController.get().notes.generating === this.sessionId,
+                  isUpdating: this.app().notes.generating === this.sessionId,
                   onSeekTime: (sec: number): void => this.seekAudio(sec)
                 })
               } else {
@@ -482,38 +494,38 @@ export struct RecordDetailView {
         .width('100%')
 
         /* Bottom Floating Audio Playback Bar */
-        if (AppController.get().store.existingAudioPath(this.sessionId) !== null) {
+        if (this.app().store.existingAudioPath(this.sessionId) !== null) {
           Row({ space: 10 }) {
-            Button(AppController.get().player.playing ? '❚❚' : '▶')
+            Button(this.app().player.playing ? '❚❚' : '▶')
               .width(42).height(42).borderRadius(21)
               .backgroundColor(this.p().accent).fontColor('#FFFFFF').fontSize(15)
               .onClick(() => {
-                const path = AppController.get().store.existingAudioPath(this.sessionId);
-                if (path !== null) AppController.get().player.togglePlayPause(path).catch(() => {});
+                const path = this.app().store.existingAudioPath(this.sessionId);
+                if (path !== null) this.app().player.togglePlayPause(path).catch(() => {});
               })
 
-            Text(Languages.clock(AppController.get().player.positionMs / 1000))
+            Text(Languages.clock(this.app().player.positionMs / 1000))
               .fontSize(12).fontColor(this.p().secondary)
 
             Slider({
-              value: AppController.get().player.positionMs,
+              value: this.app().player.positionMs,
               min: 0,
-              max: Math.max(1000, AppController.get().player.durationMs)
+              max: Math.max(1000, this.app().player.durationMs)
             })
               .layoutWeight(1)
               .selectedColor(this.p().accent)
               .onChange((val: number, mode: SliderChangeMode) => {
                 if (mode === SliderChangeMode.End) {
-                  AppController.get().player.seekToSeconds(val / 1000);
+                  this.app().player.seekToSeconds(val / 1000);
                 }
               })
 
-            Text(Languages.clock(AppController.get().player.durationMs / 1000))
+            Text(Languages.clock(this.app().player.durationMs / 1000))
               .fontSize(12).fontColor(this.p().tertiary)
 
-            Button(`${AppController.get().player.speed}×`)
+            Button(`${this.app().player.speed}×`)
               .height(32).borderRadius(16).backgroundColor(this.p().ground).fontColor(this.p().ink).fontSize(12)
-              .onClick(() => { AppController.get().player.cycleSpeed(); })
+              .onClick(() => { this.app().player.cycleSpeed(); })
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 10, bottom: this.bottomSafe + 10 })

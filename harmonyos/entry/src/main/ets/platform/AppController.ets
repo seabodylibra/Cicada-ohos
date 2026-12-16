@@ -168,6 +168,7 @@ export class AppController {
   private endTickTimer: number | null = null;
   private liveClockTimer: number | null = null;
   private rev: number = 0;
+  private lastNotifyMs: number = 0;
   private notifyPending: boolean = false;
 
   private constructor(context: common.UIAbilityContext) {
@@ -300,10 +301,18 @@ export class AppController {
   }
 
   notifyUi(): void {
+    const now = Date.now();
+    if (!this.notifyPending && now - this.lastNotifyMs >= 32) {
+      this.lastNotifyMs = now;
+      this.rev++;
+      AppStorage.setOrCreate('cicadaRev', this.rev);
+      return;
+    }
     if (this.notifyPending) return;
     this.notifyPending = true;
     setTimeout(() => {
       this.notifyPending = false;
+      this.lastNotifyMs = Date.now();
       this.rev++;
       AppStorage.setOrCreate('cicadaRev', this.rev);
     }, 32);
@@ -668,6 +677,27 @@ export class AppController {
       return true;
     } catch (_e) {
       return false;
+    }
+  }
+
+  async openExternalUrl(url: string): Promise<boolean> {
+    if (!url || url.trim().length === 0) return false;
+    try {
+      await this.context.openLink(url, { appLinkingOnly: false });
+      return true;
+    } catch (e1) {
+      Log.d(`openExternalUrl: openLink failed (${e1 instanceof Error ? e1.message : 'err'}), trying startAbility`);
+      try {
+        await this.context.startAbility({
+          action: 'ohos.want.action.viewData',
+          entities: ['entity.system.browsable'],
+          uri: url
+        });
+        return true;
+      } catch (e2) {
+        Log.d(`openExternalUrl: startAbility failed (${e2 instanceof Error ? e2.message : 'err'})`);
+        return false;
+      }
     }
   }
 

@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-"""Sync shared upstream resources (strings, voiceprint model, sample audio, pinyin table, icon, VERSION)
-into harmonyos/ so upstream remains the single source of truth without duplicating large files in git."""
-
 import json
 import os
 import re
@@ -52,7 +49,6 @@ def sync_version() -> None:
                 pkg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 print(f"updated {pkg_path.relative_to(ROOT)} -> {version}")
 
-    # Write version rawfile for runtime display
     ver_raw = RAW / "VERSION"
     ver_raw.parent.mkdir(parents=True, exist_ok=True)
     ver_raw.write_text(version + "\n", encoding="utf-8")
@@ -61,7 +57,6 @@ def sync_version() -> None:
 def main() -> None:
     sync_version()
 
-    # App icon: use full-bleed 512x512 site/icon.png (no macOS outer padding) for splash/in-app icon
     icon = ROOT / "site" / "icon.png"
     if not icon.is_file():
         icon = ROOT / "docs" / "icon.png"
@@ -69,7 +64,6 @@ def main() -> None:
     sync_file(icon, OHOS / "entry" / "src" / "main" / "resources" / "base" / "media" / "app_icon.png")
     sync_file(icon, OHOS / "entry" / "src" / "main" / "resources" / "base" / "media" / "startIcon.png")
 
-    # Localization strings from Mac Resources/*.lproj + Android platform strings
     for lang in ["zh-Hans", "en", "ja", "ko"]:
         src_lproj = ROOT / "Resources" / f"{lang}.lproj"
         dst_lproj = RAW / "lproj" / f"{lang}.lproj"
@@ -80,8 +74,10 @@ def main() -> None:
         android_str = ROOT / "android" / "app" / "src" / "main" / "strings" / f"{lang}.lproj" / "Android.strings"
         if android_str.is_file():
             sync_file(android_str, dst_lproj / "Android.strings")
+        ohos_str = OHOS / "strings" / f"{lang}.lproj" / "HarmonyOS.strings"
+        if ohos_str.is_file():
+            sync_file(ohos_str, dst_lproj / "HarmonyOS.strings")
 
-    # Voiceprint model, sample clip, and offline pinyin lookup table
     sync_file(ROOT / "linux" / "models" / "voiceprint.bin", RAW / "voiceprint.bin")
     sync_file(ROOT / "android" / "app" / "src" / "main" / "assets" / "sample.wav", RAW / "sample.wav")
     sync_file(ROOT / "android" / "cli" / "src" / "main" / "resources" / "pinyin.tsv", RAW / "pinyin.tsv")

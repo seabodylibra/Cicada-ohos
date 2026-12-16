@@ -1,8 +1,4 @@
 #!/usr/bin/env pwsh
-<#
-.SYNOPSIS
-  Run Cicada-ohos automated core unit tests, upstream fixture parity tests, and localization checks.
-#>
 param(
   [string]$DevEcoHome = $env:DEVECO_HOME
 )

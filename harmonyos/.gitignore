@@ -2,6 +2,8 @@
 .hvigor/
 .idea/
 .cxx/
+.preview/
+entry/.preview/
 oh_modules/
 entry/oh_modules/
 entry/build/

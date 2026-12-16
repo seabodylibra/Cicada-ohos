@@ -5,7 +5,7 @@
  * Step 2: Test bundled sample.wav & start using Cicada
  */
 
-import { StepStateKind } from '../core/AICheck';
+import { AICheck, CheckStep, StepStateKind } from '../core/AICheck';
 import { Provider, Providers } from '../core/Providers';
 import { Strings } from '../core/Strings';
 import { AppController } from '../platform/AppController';
@@ -30,6 +30,7 @@ export struct OnboardingView {
   @State micGranted: boolean = false;
 
   onFinish: () => void = () => {};
+  onOpenLive: () => void = () => {};
 
   aboutToAppear(): void {
     const app = AppController.get();
@@ -40,8 +41,39 @@ export struct OnboardingView {
     this.micGranted = PermissionHelper.checkGranted('ohos.permission.MICROPHONE');
   }
 
+  private app(): AppController {
+    return this.rev >= 0 ? AppController.get() : AppController.get();
+  }
+
+  private L(key: string): string {
+    return this.rev >= 0 ? Strings.L(key) : Strings.L(key);
+  }
+
+  private LF(key: string, ...args: Object[]): string {
+    return this.rev >= 0 ? Strings.LF(key, ...args) : Strings.LF(key, ...args);
+  }
+
   private p(): ColorPalette {
     return CicadaTheme.of(this.isDark);
+  }
+
+  private stepGlyph(st: CheckStep): string {
+    if (st.state.kind === StepStateKind.Ok) return '✓';
+    if (st.state.kind === StepStateKind.Running) return '…';
+    if (st.state.kind === StepStateKind.Fail) return '✕';
+    if (st.state.kind === StepStateKind.Busy) return '!';
+    return '○';
+  }
+
+  private stepColor(st: CheckStep): string {
+    if (st.state.kind === StepStateKind.Ok) return this.p().ok;
+    if (st.state.kind === StepStateKind.Fail) return this.p().danger;
+    if (st.state.kind === StepStateKind.Busy) return this.p().warn;
+    return this.p().tertiary;
+  }
+
+  private currentProvider(): Provider {
+    return Providers.named(this.providerId);
   }
 
   private async saveAndCheckKey(): Promise<void> {
@@ -54,8 +86,16 @@ export struct OnboardingView {
     }
     app.saveSettings();
     if (this.apiKeyInput.trim().length > 0) {
-      app.ling.saveKey(this.providerId, this.apiKeyInput.trim());
+      const saved = app.ling.saveKey(this.providerId, this.apiKeyInput.trim());
+      if (!saved) {
+        this.statusMsg = Strings.L('保存失败') + (app.keyStore.lastError.length > 0 ? ` (${app.keyStore.lastError})` : '');
+        return;
+      }
       this.apiKeyInput = '';
+    }
+    if (!app.ling.hasKey) {
+      this.statusMsg = Strings.L('请先填入 API Key');
+      return;
     }
     this.checking = true;
     this.statusMsg = Strings.L('正在检查连接…');
@@ -85,18 +125,22 @@ export struct OnboardingView {
       Scroll() {
         Column({ space: 18 }) {
           if (this.step === 0) {
-            Text(Strings.L('欢迎使用知了 · Cicada'))
+            Image($r('app.media.app_icon'))
+              .width(64)
+              .height(64)
+              .borderRadius(15)
+            Text(this.L('欢迎使用知了 · Cicada'))
               .fontSize(28)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.p().ink)
-            Text(Strings.L('原生鸿蒙实时双语字幕、同声传译与 AI 会议纪要客户端。先选择并配置你的 AI 服务，API Key 将仅存于鸿蒙系统硬件安全存储（AssetStoreKit）。'))
+            Text(this.L('原生鸿蒙实时双语字幕、同声传译与 AI 会议纪要客户端。先选择并配置你的 AI 服务，API Key 将仅存于鸿蒙系统硬件安全存储（AssetStoreKit）。'))
               .fontSize(15)
               .lineHeight(22)
               .fontColor(this.p().secondary)
 
             /* Provider selector */
-            Column({ space: 10 }) {
-              Text(Strings.L('选择 AI 服务'))
+            Column({ space: 12 }) {
+              Text(this.L('选择 AI 服务'))
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.p().secondary)
@@ -105,7 +149,7 @@ export struct OnboardingView {
                   Text(prov.name)
                     .fontSize(14)
                     .fontWeight(this.providerId === prov.id ? FontWeight.Bold : FontWeight.Normal)
-                    .fontColor(this.providerId === prov.id ? '#FFFFFF' : this.p().ink)
+                    .fontColor(this.providerId === prov.id ? (this.isDark ? '#15171C' : '#FFFFFF') : this.p().ink)
                     .backgroundColor(this.providerId === prov.id ? this.p().ink : this.p().ground)
                     .padding({ left: 14, right: 14, top: 8, bottom: 8 })
                     .borderRadius(20)
@@ -115,6 +159,80 @@ export struct OnboardingView {
                       this.statusMsg = '';
                     })
                 }, (prov: Provider) => prov.id)
+              }
+
+              /* Guided signup & API key acquisition steps matching official Android onboarding */
+              if (this.providerId === 'ling') {
+                Column({ space: 10 }) {
+                  Row({ space: 10 }) {
+                    Text('1')
+                      .width(24).height(24).borderRadius(12).textAlign(TextAlign.Center)
+                      .fontSize(13).fontWeight(FontWeight.Bold).fontColor(this.p().ink).backgroundColor(this.p().card)
+                    Text(this.L('打开 Ling 开放平台'))
+                      .fontSize(14).fontColor(this.p().ink).layoutWeight(1)
+                    Button(this.L('打开') + ' ↗')
+                      .height(34).borderRadius(17).backgroundColor(this.p().accentPale).fontColor(this.p().link)
+                      .fontSize(13).fontWeight(FontWeight.Bold)
+                      .onClick(() => {
+                        const url = this.currentProvider().site;
+                        if (url !== null) {
+                          this.app().openExternalUrl(url).catch(() => {});
+                        }
+                      })
+                  }
+                  .width('100%')
+
+                  Row({ space: 10 }) {
+                    Text('2')
+                      .width(24).height(24).borderRadius(12).textAlign(TextAlign.Center)
+                      .fontSize(13).fontWeight(FontWeight.Bold).fontColor(this.p().ink).backgroundColor(this.p().card)
+                    Text(this.L('点“创建令牌”，复制 sk- 开头的 Ling key'))
+                      .fontSize(14).fontColor(this.p().ink).layoutWeight(1)
+                  }
+                  .width('100%')
+
+                  Row({ space: 10 }) {
+                    Text('3')
+                      .width(24).height(24).borderRadius(12).textAlign(TextAlign.Center)
+                      .fontSize(13).fontWeight(FontWeight.Bold).fontColor(this.p().ink).backgroundColor(this.p().card)
+                    Text(this.L('回到这里粘贴'))
+                      .fontSize(14).fontColor(this.p().ink).layoutWeight(1)
+                  }
+                  .width('100%')
+                }
+                .width('100%')
+                .padding(12)
+                .backgroundColor(this.p().ground)
+                .borderRadius(16)
+              } else if (this.currentProvider().site !== null) {
+                Row({ space: 10 }) {
+                  Column({ space: 2 }) {
+                    Text(this.LF('打开 %@', this.currentProvider().name))
+                      .fontSize(14).fontWeight(FontWeight.Bold).fontColor(this.p().ink)
+                    Text(this.L('注册或登录后点“创建令牌”'))
+                      .fontSize(12).fontColor(this.p().secondary)
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+
+                  Button(this.L('打开') + ' ↗')
+                    .height(34).borderRadius(17).backgroundColor(this.p().accentPale).fontColor(this.p().link)
+                    .fontSize(13).fontWeight(FontWeight.Bold)
+                    .onClick(() => {
+                      const url = this.currentProvider().site;
+                      if (url !== null) {
+                        this.app().openExternalUrl(url).catch(() => {});
+                      }
+                    })
+                }
+                .width('100%')
+                .padding(12)
+                .backgroundColor(this.p().ground)
+                .borderRadius(16)
+
+                Text(this.L('少了：') + this.L('你自己的声音') + this.L('（只有 Ling 支持）'))
+                  .fontSize(12)
+                  .fontColor(this.p().secondary)
               }
 
               if (this.providerId === 'custom') {
@@ -138,7 +256,7 @@ export struct OnboardingView {
                   .fontColor(this.p().ink)
               }
 
-              TextInput({ placeholder: Strings.L('粘贴 API Key（安全加密存储）'), text: this.apiKeyInput })
+              TextInput({ placeholder: this.L('粘贴 API Key（安全加密存储）'), text: this.apiKeyInput })
                 .type(InputType.Password)
                 .onChange((val: string) => { this.apiKeyInput = val; })
                 .height(48)
@@ -146,7 +264,7 @@ export struct OnboardingView {
                 .backgroundColor(this.p().ground)
                 .fontColor(this.p().ink)
 
-              Button(this.checking ? Strings.L('正在验证…') : Strings.L('保存并测试连接'))
+              Button(this.checking ? this.L('正在验证…') : this.L('保存并测试连接'))
                 .width('100%')
                 .height(48)
                 .borderRadius(24)
@@ -158,10 +276,31 @@ export struct OnboardingView {
                   this.saveAndCheckKey();
                 })
 
+              if (this.app().ling.aiCheck.running || this.app().ling.aiCheck.at !== null) {
+                Column({ space: 6 }) {
+                  ForEach(this.app().ling.aiCheck.steps, (st: CheckStep) => {
+                    Row({ space: 8 }) {
+                      Text(this.stepGlyph(st))
+                        .fontSize(14).fontWeight(FontWeight.Bold).fontColor(this.stepColor(st)).width(18)
+                      Text(AICheck.title(st.id, this.app().ling.serviceHost))
+                        .fontSize(13).fontColor(this.p().ink).layoutWeight(1)
+                      if (st.state.seconds !== null) {
+                        Text(`${st.state.seconds.toFixed(1)}s`).fontSize(12).fontColor(this.p().tertiary)
+                      }
+                    }
+                    .width('100%')
+                  }, (st: CheckStep) => `ob_${st.id}_${st.state.kind}_${st.state.seconds ?? -1}`)
+                }
+                .width('100%')
+                .padding(10)
+                .backgroundColor(this.p().ground)
+                .borderRadius(14)
+              }
+
               if (this.statusMsg.length > 0) {
                 Text(this.statusMsg)
                   .fontSize(13)
-                  .fontColor(AppController.get().ling.aiCheck.passed ? this.p().ok : this.p().link)
+                  .fontColor(this.app().ling.aiCheck.passed ? this.p().ok : this.p().link)
               }
             }
             .width('100%')
@@ -170,11 +309,11 @@ export struct OnboardingView {
             .borderRadius(24)
             .alignItems(HorizontalAlign.Start)
           } else if (this.step === 1) {
-            Text(Strings.L('声音来源与权限'))
+            Text(this.L('声音来源与权限'))
               .fontSize(28)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.p().ink)
-            Text(Strings.L('课堂连续录音、面对面双语同传需要麦克风权限，支持锁屏与后台 90–120 分钟连续录音。'))
+            Text(this.L('课堂连续录音、面对面双语同传需要麦克风权限，支持锁屏与后台 90–120 分钟连续录音。'))
               .fontSize(15)
               .lineHeight(22)
               .fontColor(this.p().secondary)
@@ -182,24 +321,24 @@ export struct OnboardingView {
             Column({ space: 12 }) {
               Row() {
                 Column({ space: 4 }) {
-                  Text(Strings.L('麦克风权限'))
+                  Text(this.L('麦克风权限'))
                     .fontSize(16)
                     .fontWeight(FontWeight.Bold)
                     .fontColor(this.p().ink)
-                  Text(this.micGranted ? Strings.L('已授权，可开始课堂录音与面对面翻译') : Strings.L('用于采集现场发言与课堂录音'))
+                  Text(this.micGranted ? this.L('已授权，可开始课堂录音与面对面翻译') : this.L('用于采集现场发言与课堂录音'))
                     .fontSize(13)
                     .fontColor(this.micGranted ? this.p().ok : this.p().secondary)
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
 
-                Button(this.micGranted ? Strings.L('已开启') : Strings.L('去授权'))
+                Button(this.micGranted ? this.L('已开启') : this.L('去授权'))
                   .height(38)
                   .borderRadius(19)
                   .backgroundColor(this.micGranted ? this.p().okPale : this.p().accentPale)
                   .fontColor(this.micGranted ? this.p().ok : this.p().link)
                   .onClick(async () => {
-                    this.micGranted = await PermissionHelper.requestMicrophone(AppController.get().context);
+                    this.micGranted = await PermissionHelper.requestMicrophone(this.app().context);
                   })
               }
               .width('100%')
@@ -207,11 +346,11 @@ export struct OnboardingView {
               Divider().color(this.p().divider)
 
               Column({ space: 4 }) {
-                Text(Strings.L('关于手机内部声音采集'))
+                Text(this.L('关于手机内部声音采集'))
                   .fontSize(15)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.p().ink)
-                Text(Strings.L('知了通过原生 OH_AVScreenCapture 采集播放音频，开始时会弹出系统授权框；通话与版权加密应用可能被系统静音，此时可一键切换为麦克风模式。'))
+                Text(this.L('知了通过原生 OH_AVScreenCapture 采集播放音频，开始时会弹出系统授权框；通话与版权加密应用可能被系统静音，此时可一键切换为麦克风模式。'))
                   .fontSize(13)
                   .lineHeight(20)
                   .fontColor(this.p().secondary)
@@ -224,17 +363,17 @@ export struct OnboardingView {
             .backgroundColor(this.p().card)
             .borderRadius(24)
           } else {
-            Text(Strings.L('准备就绪'))
+            Text(this.L('准备就绪'))
               .fontSize(28)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.p().ink)
-            Text(Strings.L('你可以直接试听内置示例音频，或立即进入主界面开始录音、导入音频与配置 Obsidian 自动同步。'))
+            Text(this.L('你可以直接试听内置示例音频，或立即进入主界面开始录音、导入音频与配置 Obsidian 自动同步。'))
               .fontSize(15)
               .lineHeight(22)
               .fontColor(this.p().secondary)
 
             Column({ space: 12 }) {
-              Button(Strings.L('试听 / 转写内置示例会议'))
+              Button(this.L('试听 / 转写内置示例会议'))
                 .width('100%')
                 .height(48)
                 .borderRadius(24)
@@ -242,14 +381,16 @@ export struct OnboardingView {
                 .fontColor(this.p().link)
                 .fontWeight(FontWeight.Bold)
                 .onClick(() => {
-                  const app = AppController.get();
+                  const app = this.app();
                   app.settings.onboarded = true;
                   app.saveSettings();
                   this.onFinish();
-                  app.playBundledSample().catch(() => {});
+                  app.playBundledSample().then((sid: string | null) => {
+                    if (sid !== null) this.onOpenLive();
+                  }).catch(() => {});
                 })
 
-              Text(Strings.L('提示：若暂未填写 API Key，点击示例将直接播放内置演示音频；配置 Key 后将完整演示实时字幕与 AI 纪要生成。'))
+              Text(this.L('提示：若暂未填写 API Key，点击示例将直接播放内置演示音频；配置 Key 后将完整演示实时字幕与 AI 纪要生成。'))
                 .fontSize(13)
                 .lineHeight(20)
                 .fontColor(this.p().secondary)
@@ -271,7 +412,7 @@ export struct OnboardingView {
       /* Footer nav */
       Row({ space: 12 }) {
         if (this.step > 0) {
-          Button(Strings.L('上一步'))
+          Button(this.L('上一步'))
             .height(50)
             .layoutWeight(1)
             .borderRadius(25)
@@ -279,21 +420,21 @@ export struct OnboardingView {
             .fontColor(this.p().ink)
             .onClick(() => { this.step--; })
         } else {
-          Button(Strings.L('稍后配置'))
+          Button(this.L('稍后配置'))
             .height(50)
             .layoutWeight(1)
             .borderRadius(25)
             .backgroundColor(this.p().card)
             .fontColor(this.p().secondary)
             .onClick(() => {
-              const app = AppController.get();
+              const app = this.app();
               app.settings.onboarded = true;
               app.saveSettings();
               this.onFinish();
             })
         }
 
-        Button(this.step < 2 ? Strings.L('下一步') : Strings.L('开始使用'))
+        Button(this.step < 2 ? this.L('下一步') : this.L('开始使用'))
           .height(50)
           .layoutWeight(1.5)
           .borderRadius(25)
@@ -304,7 +445,7 @@ export struct OnboardingView {
             if (this.step < 2) {
               this.step++;
             } else {
-              const app = AppController.get();
+              const app = this.app();
               app.settings.onboarded = true;
               app.saveSettings();
               this.onFinish();

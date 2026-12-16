@@ -1,11 +1,4 @@
 #!/usr/bin/env pwsh
-<#
-.SYNOPSIS
-  Build Cicada-ohos native HarmonyOS NEXT HAP (debug or release).
-.EXAMPLE
-  ./harmonyos/scripts/build.ps1
-  ./harmonyos/scripts/build.ps1 -Mode release
-#>
 param(
   [ValidateSet('debug', 'release')]
   [string]$Mode = 'debug',

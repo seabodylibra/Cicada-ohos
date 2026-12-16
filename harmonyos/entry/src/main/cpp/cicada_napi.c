@@ -31,15 +31,10 @@
 #define LOG_DOMAIN 0x3200
 #define LOG_TAG "CicadaNative"
 
-/* Upstream linux/native/voiceprint.c symbols */
 extern void *cvp_load(const char *path);
 extern int cvp_embed_s16(void *model, const int16_t *samples, int n, float *out, int threads);
 extern int cvp_dims(void *model);
 extern void cvp_free(void *model);
-
-/* ============================================================================
- * 1. Voiceprint NAPI bindings (async worker to avoid blocking ArkTS/audio threads)
- * ============================================================================ */
 
 static napi_value VoiceprintLoad(napi_env env, napi_callback_info info) {
     size_t argc = 1;
@@ -207,11 +202,7 @@ static napi_value VoiceprintEmbedAsync(napi_env env, napi_callback_info info) {
     return promise;
 }
 
-/* ============================================================================
- * 2. System Internal Audio Capture via OH_AVScreenCapture (OH_ALL_PLAYBACK)
- * ============================================================================ */
-
-#define RING_CAP_SAMPLES (16000 * 8) /* 8 seconds ring buffer @ 16 kHz mono */
+#define RING_CAP_SAMPLES (16000 * 8)
 
 typedef struct {
     pthread_mutex_t lock;
@@ -245,7 +236,6 @@ static ScreenAudioCtx g_screen = {
 static void RingPushMono16k(const int16_t *pcm, size_t frames, int channels, int sampleRate) {
     if (!pcm || frames == 0 || channels <= 0 || sampleRate <= 0) return;
 
-    /* Downmix & resample to 16 kHz mono */
     double ratio = (double)sampleRate / 16000.0;
     size_t outFrames = (sampleRate == 16000) ? frames : (size_t)((double)frames / ratio);
     if (outFrames == 0) return;
@@ -360,7 +350,6 @@ static napi_value ScreenAudioStart(napi_env env, napi_callback_info info) {
     cfg.audioInfo.micCapInfo.audioSampleRate = 16000;
     cfg.audioInfo.micCapInfo.audioChannels = 1;
     cfg.audioInfo.micCapInfo.audioSource = OH_MIC;
-    /* videoFrameWidth=0 & videoFrameHeight=0 => audio-only capture per SDK header */
     cfg.videoInfo.videoCapInfo.videoFrameWidth = 0;
     cfg.videoInfo.videoCapInfo.videoFrameHeight = 0;
 
@@ -444,10 +433,6 @@ static napi_value ScreenAudioDrain(napi_env env, napi_callback_info info) {
     return ab;
 }
 
-/* ============================================================================
- * 3. Native Media File Decoder (M4A/MP3/AAC/MP4/FLAC -> 16 kHz mono Int16 PCM)
- * ============================================================================ */
-
 typedef struct {
     OH_AVDemuxer *demuxer;
     uint32_t trackIndex;
@@ -467,7 +452,6 @@ typedef struct {
 static void AppendDecodedSamples(DecodeState *st, const uint8_t *data, size_t size) {
     if (!data || size == 0 || st->channels <= 0 || st->sampleRate <= 0) return;
 
-    /* Default OH_AudioCodec output is SAMPLE_S16LE (1) or SAMPLE_F32LE (3) */
     bool isFloat = (st->sampleFormat == 3);
     size_t sampleBytes = isFloat ? sizeof(float) : sizeof(int16_t);
     size_t frames = size / (sampleBytes * (size_t)st->channels);
@@ -480,7 +464,6 @@ static void AppendDecodedSamples(DecodeState *st, const uint8_t *data, size_t si
     if (st->pcmLen + outFrames > st->pcmCap) {
         size_t newCap = st->pcmCap == 0 ? (outFrames + 65536) : st->pcmCap * 2;
         while (newCap < st->pcmLen + outFrames) newCap *= 2;
-        /* Cap at 3 hours of 16 kHz mono (~345 MB) to avoid runaway OOM */
         if (newCap > (size_t)16000 * 3600 * 3) return;
         int16_t *grown = (int16_t *)realloc(st->pcm, newCap * sizeof(int16_t));
         if (!grown) return;
@@ -622,7 +605,7 @@ static void DecodeExecute(napi_env env, void *data) {
     st.trackIndex = (uint32_t)audioTrack;
     st.sampleRate = 16000;
     st.channels = 1;
-    st.sampleFormat = 1; /* SAMPLE_S16LE */
+    st.sampleFormat = 1;
     OH_AVFormat_GetIntValue(trackFmt, OH_MD_KEY_AUD_SAMPLE_RATE, &st.sampleRate);
     OH_AVFormat_GetIntValue(trackFmt, OH_MD_KEY_AUD_CHANNEL_COUNT, &st.channels);
     pthread_mutex_init(&st.lock, NULL);
@@ -722,10 +705,6 @@ static napi_value DecodeAudioFileToPcm16k(napi_env env, napi_callback_info info)
     napi_queue_async_work(env, job->work);
     return promise;
 }
-
-/* ============================================================================
- * Module Registration
- * ============================================================================ */
 
 EXTERN_C_START
 static napi_value Init(napi_env env, napi_value exports) {

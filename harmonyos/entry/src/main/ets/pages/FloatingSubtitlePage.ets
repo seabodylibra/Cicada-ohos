@@ -5,6 +5,7 @@
  * - Displays "对方可见" amber badge when screen-share privacy protection is disabled
  */
 
+import { display } from '@kit.ArkUI';
 import { TranscriptLine } from '../core/Models';
 import { Strings } from '../core/Strings';
 import { Languages } from '../core/Support';
@@ -20,7 +21,7 @@ struct FloatingSubtitlePage {
 
   private latestLine(): TranscriptLine | null {
     if (!AppController.hasInstance()) return null;
-    const app = AppController.get();
+    const app = this.app();
     const id = app.listen.sessionId;
     if (id === null) return null;
     const s = app.store.get(id);
@@ -30,12 +31,24 @@ struct FloatingSubtitlePage {
 
   private elapsedText(): string {
     if (!AppController.hasInstance()) return '00:00';
-    return Languages.clock(AppController.get().listen.heardSeconds);
+    return Languages.clock(this.app().listen.heardSeconds);
   }
 
   private showInCapture(): boolean {
     if (!AppController.hasInstance()) return false;
-    return AppController.get().settings.showInCapture;
+    return this.app().settings.showInCapture;
+  }
+
+  private app(): AppController {
+    return this.rev >= 0 ? AppController.get() : AppController.get();
+  }
+
+  private L(key: string): string {
+    return this.rev >= 0 ? Strings.L(key) : Strings.L(key);
+  }
+
+  private LF(key: string, ...args: Object[]): string {
+    return this.rev >= 0 ? Strings.LF(key, ...args) : Strings.LF(key, ...args);
   }
 
   build() {
@@ -43,13 +56,13 @@ struct FloatingSubtitlePage {
       /* Drag bar + live indicator + controls */
       Row({ space: 8 }) {
         Row().width(8).height(8).borderRadius(4).backgroundColor('#E8552B')
-        Text(`${Strings.L('正在听')} · ${this.elapsedText()}`)
+        Text(`${this.L('正在听')} · ${this.elapsedText()}`)
           .fontSize(12)
           .fontWeight(FontWeight.Bold)
           .fontColor('#FFFFFF')
 
         if (this.showInCapture()) {
-          Text(Strings.L('对方可见'))
+          Text(this.L('对方可见'))
             .fontSize(11)
             .fontWeight(FontWeight.Bold)
             .fontColor('#FFF4D6')
@@ -67,7 +80,7 @@ struct FloatingSubtitlePage {
           .onClick(() => {
             this.collapsed = !this.collapsed;
             if (AppController.hasInstance()) {
-              AppController.get().floatingWindow.toggleCollapse().catch(() => {});
+              this.app().floatingWindow.toggleCollapse().catch(() => {});
             }
           })
 
@@ -77,7 +90,9 @@ struct FloatingSubtitlePage {
           .padding({ left: 6, right: 4, top: 2, bottom: 2 })
           .onClick(() => {
             if (AppController.hasInstance()) {
-              AppController.get().floatingWindow.hide().catch(() => {});
+              AppController.get().floatingWindow.hide().then(() => {
+                AppController.get().notifyUi();
+              }).catch(() => {});
             }
           })
       }
@@ -103,7 +118,7 @@ struct FloatingSubtitlePage {
               .width('100%')
           }
         } else {
-          Text(Strings.L('正在等待语音输入…'))
+          Text(this.L('正在等待语音输入…'))
             .fontSize(14)
             .fontColor('#9AA0AD')
             .width('100%')
@@ -123,8 +138,13 @@ struct FloatingSubtitlePage {
           this.lastDragY = ev.offsetY;
         })
         .onActionUpdate((ev: GestureEvent) => {
-          const dx = (ev.offsetX - this.lastDragX) * 3;
-          const dy = (ev.offsetY - this.lastDragY) * 3;
+          let density = 3.0;
+          try {
+            const dp = display.getDefaultDisplaySync().densityPixels;
+            if (dp > 0) density = dp;
+          } catch (_e) {}
+          const dx = (ev.offsetX - this.lastDragX) * density;
+          const dy = (ev.offsetY - this.lastDragY) * density;
           this.lastDragX = ev.offsetX;
           this.lastDragY = ev.offsetY;
           if (AppController.hasInstance()) {

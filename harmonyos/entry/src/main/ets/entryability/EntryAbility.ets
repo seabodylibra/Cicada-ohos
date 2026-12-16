@@ -7,7 +7,7 @@
  */
 
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
-import { window } from '@kit.ArkUI';
+import { display, window } from '@kit.ArkUI';
 import { AppController } from '../platform/AppController';
 import { Log } from '../core/Support';
 
@@ -45,21 +45,27 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate('isDarkMode', dark);
       this.updateSystemBarColor(dark);
     }
+    if (newConfig.language !== undefined && AppController.hasInstance()) {
+      const app = AppController.get();
+      app.reloadLocalization();
+      app.notifyUi();
+    }
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
     const app = AppController.get();
     app.attachWindowStage(windowStage);
 
+    windowStage.getMainWindow().then((win: window.Window) => {
+      this.mainWin = win;
+      this.setupImmersiveWindow(win);
+    }).catch(() => {});
+
     windowStage.loadContent('pages/Index', (err) => {
       if (err.code) {
         Log.d(`ability: loadContent failed ${err.code}`);
         return;
       }
-      windowStage.getMainWindow().then((win: window.Window) => {
-        this.mainWin = win;
-        this.setupImmersiveWindow(win);
-      }).catch(() => {});
     });
   }
 
@@ -91,6 +97,10 @@ export default class EntryAbility extends UIAbility {
   }
 
   private getDensityFallback(): number {
+    try {
+      const d = display.getDefaultDisplaySync().densityPixels;
+      if (d > 0) return d;
+    } catch (_e) {}
     try {
       const dpi = this.context.resourceManager.getDeviceCapabilitySync().screenDensity;
       return dpi > 0 ? dpi / 160.0 : 3.0;

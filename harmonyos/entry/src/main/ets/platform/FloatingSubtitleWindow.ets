@@ -44,9 +44,11 @@ export class FloatingSubtitleWindow {
 
     try {
       const disp = display.getDefaultDisplaySync();
-      const maxW = Math.min(Math.trunc(disp.width * 0.9), 920);
-      this.widthPx = Math.max(480, maxW);
-      this.heightPx = this.collapsed ? 110 : 250;
+      const d = disp.densityPixels > 0 ? disp.densityPixels : 3.0;
+      const widthVp = Math.min(Math.round((disp.width / d) * 0.92), 440);
+      const heightVp = this.collapsed ? 46 : 126;
+      this.widthPx = Math.max(Math.round(280 * d), Math.round(widthVp * d));
+      this.heightPx = Math.round(heightVp * d);
       this.xPx = Math.trunc((disp.width - this.widthPx) / 2);
       this.yPx = Math.trunc(disp.height * 0.68);
 
@@ -83,7 +85,12 @@ export class FloatingSubtitleWindow {
   async toggleCollapse(): Promise<void> {
     this.collapsed = !this.collapsed;
     if (this.subWin !== null) {
-      this.heightPx = this.collapsed ? 110 : 250;
+      let d = 3.0;
+      try {
+        const dp = display.getDefaultDisplaySync().densityPixels;
+        if (dp > 0) d = dp;
+      } catch (_e) {}
+      this.heightPx = Math.round((this.collapsed ? 46 : 126) * d);
       try {
         await this.subWin.resize(this.widthPx, this.heightPx);
       } catch (_e) {}

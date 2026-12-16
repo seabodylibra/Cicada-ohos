@@ -13,8 +13,17 @@ export struct NotesContentView {
   @Prop notes: MeetingNotes | null = null;
   @Prop isLive: boolean = false;
   @Prop isUpdating: boolean = false;
+  @StorageProp('cicadaRev') rev: number = 0;
   @StorageProp('isDarkMode') isDark: boolean = false;
   onSeekTime: ((sec: number) => void) | null = null;
+
+  private L(key: string): string {
+    return this.rev >= 0 ? Strings.L(key) : Strings.L(key);
+  }
+
+  private LF(key: string, ...args: Object[]): string {
+    return this.rev >= 0 ? Strings.LF(key, ...args) : Strings.LF(key, ...args);
+  }
 
   private p(): ColorPalette {
     return CicadaTheme.of(this.isDark);
@@ -24,11 +33,11 @@ export struct NotesContentView {
     Column({ space: 16 }) {
       if (this.notes === null || this.notes.isEmpty) {
         Column({ space: 10 }) {
-          Text(this.isUpdating ? Strings.L('正在整理纪要…') : (this.isLive ? Strings.L('正在聆听，稍后自动生成结构化纪要') : Strings.L('暂无纪要')))
+          Text(this.isUpdating ? this.L('正在整理纪要…') : (this.isLive ? this.L('正在聆听，稍后自动生成结构化纪要') : this.L('暂无纪要')))
             .fontSize(15)
             .fontColor(this.p().secondary)
           if (this.isLive) {
-            Text(Strings.L('每 45 秒自动增量更新，长课堂（90–120 分钟）结束后自动分段汇总'))
+            Text(this.L('每 45 秒自动增量更新，长课堂（90–120 分钟）结束后自动分段汇总'))
               .fontSize(13)
               .fontColor(this.p().tertiary)
               .textAlign(TextAlign.Center)
@@ -42,12 +51,12 @@ export struct NotesContentView {
         if (this.notes.summary.length > 0) {
           Column({ space: 6 }) {
             Row({ space: 8 }) {
-              Text(Strings.L('摘要'))
+              Text(this.L('摘要'))
                 .fontSize(13)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.p().secondary)
               if (this.isUpdating) {
-                Text(Strings.L('更新中…'))
+                Text(this.L('更新中…'))
                   .fontSize(12)
                   .fontColor(this.p().accent)
               }
@@ -64,7 +73,7 @@ export struct NotesContentView {
         /* Topics */
         if (this.notes.topics.length > 0) {
           Column({ space: 14 }) {
-            Text(Strings.L('议题脉络'))
+            Text(this.L('议题脉络'))
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.p().secondary)
@@ -165,7 +174,7 @@ export struct NotesContentView {
         /* Conclusions */
         if (this.notes.conclusions.length > 0) {
           Column({ space: 8 }) {
-            Text(Strings.L('结论'))
+            Text(this.L('结论'))
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.p().secondary)
@@ -192,7 +201,7 @@ export struct NotesContentView {
         /* Todos */
         if (this.notes.todos.length > 0) {
           Column({ space: 8 }) {
-            Text(Strings.L('待办'))
+            Text(this.L('待办'))
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.p().secondary)
@@ -218,7 +227,7 @@ export struct NotesContentView {
         /* Terms & Knowledge points */
         if (this.notes.terms.length > 0) {
           Column({ space: 8 }) {
-            Text(Strings.L('人名和术语'))
+            Text(this.L('人名和术语'))
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.p().secondary)

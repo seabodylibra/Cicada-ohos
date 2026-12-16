@@ -1,8 +1,4 @@
 #!/usr/bin/env pwsh
-<#
-.SYNOPSIS
-  Sync Cicada-ohos with upstream wquguru/cicada, refresh shared resources, and run tests.
-#>
 param(
   [string]$UpstreamRemote = 'upstream',
   [string]$UpstreamBranch = 'main',

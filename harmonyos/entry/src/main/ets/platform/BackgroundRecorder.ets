@@ -54,7 +54,7 @@ export class StreamingWavRecorder {
     }
     try {
       const raw = pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength);
-      const written = fileIo.writeSync(this.file.fd, raw);
+      const written = fileIo.writeSync(this.file.fd, raw, { offset: 44 + this.dataBytes });
       this.dataBytes += written;
       const now = Date.now();
       if (now - this.lastHeaderFlushMs >= 10000) {
