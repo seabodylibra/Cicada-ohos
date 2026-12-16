@@ -540,7 +540,7 @@ export struct LiveListeningView {
               .layoutWeight(2.2)
               .borderRadius(28)
               .backgroundColor(this.app().listen.holding || this.app().listen.saying ? this.p().accent : this.p().ink)
-              .fontColor('#FFFFFF')
+              .fontColor((this.app().listen.holding || this.app().listen.saying) ? '#FFFFFF' : (this.isDark ? '#15171C' : '#FFFFFF'))
               .fontWeight(FontWeight.Bold)
               .fontSize(16)
               .onTouch((ev: TouchEvent) => {

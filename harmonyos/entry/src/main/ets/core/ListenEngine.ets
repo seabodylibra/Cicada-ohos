@@ -198,7 +198,6 @@ export class ListenEngine {
       this.tap = onTap;
     }
 
-    this.notes.begin(session.id);
     if (this.speakers !== null) this.speakers.reset();
     if (this.fixes !== null) this.fixes.meetingStarted();
 
@@ -228,6 +227,7 @@ export class ListenEngine {
       this.changed();
       throw (err instanceof Error ? err : new Error('audio_start_failed'));
     }
+    this.notes.begin(session.id);
     Log.d(`listen: started ${session.id} source=${kind} target=${this.target}`);
     this.changed();
     return session.id;
