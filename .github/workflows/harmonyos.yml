@@ -35,7 +35,7 @@ jobs:
           node-version: '22'
 
       - name: Install TypeScript for ArkTS core transpilation
-        run: npm install --no-save typescript
+        run: npm install --no-save typescript@5
 
       - name: Sync upstream resources into harmonyos/
         run: python3 harmonyos/scripts/sync-resources.py

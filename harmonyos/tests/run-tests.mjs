@@ -20,12 +20,17 @@ const coreDir = path.join(ohosDir, 'entry', 'src', 'main', 'ets', 'core');
 function loadTypeScript() {
   const candidates = [
     process.env.CICADA_TS_DIR,
+    path.join(repoRoot, 'node_modules', 'typescript'),
     'D:\\DevEco-Studio\\tools\\arktsdoc\\node_modules\\typescript',
     'typescript'
   ].filter(Boolean);
   for (const c of candidates) {
     try {
-      return require(c);
+      const loaded = require(c);
+      const tsMod = loaded && typeof loaded.transpileModule === 'function'
+        ? loaded
+        : (loaded && loaded.default && typeof loaded.default.transpileModule === 'function' ? loaded.default : null);
+      if (tsMod) return tsMod;
     } catch (_e) {}
   }
   throw new Error('TypeScript compiler not found. Set CICADA_TS_DIR or install typescript.');
@@ -41,8 +46,8 @@ try {
     const src = fs.readFileSync(path.join(coreDir, file), 'utf8');
     const out = ts.transpileModule(src, {
       compilerOptions: {
-        target: ts.ScriptTarget.ES2022,
-        module: ts.ModuleKind.ES2022,
+        target: (ts.ScriptTarget && (ts.ScriptTarget.ES2022 ?? ts.ScriptTarget.ESNext)) ?? 99,
+        module: (ts.ModuleKind && (ts.ModuleKind.ES2022 ?? ts.ModuleKind.ESNext)) ?? 99,
         esModuleInterop: true
       }
     });
