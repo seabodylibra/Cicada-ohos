@@ -23,6 +23,8 @@ export struct HomeRecordsView {
   @StorageProp('bottomSafeVp') bottomSafe: number = 24;
   @StorageProp('cicadaSelectedSessionId') selectedSessionId: string = '';
 
+  @Prop isPadSidebar: boolean = false;
+  @Prop settingsActive: boolean = false;
   @State searchText: string = '';
   @State showSearch: boolean = false;
   @State filterMode: string = 'all'; // 'all' | 'notes' | 'todos'
@@ -30,6 +32,7 @@ export struct HomeRecordsView {
 
   onOpenLive: () => void = () => {};
   onOpenRecord: (sessionId: string) => void = () => {};
+  onOpenSettings: () => void = () => {};
   onOpenAiSettings: () => void = () => {};
 
   private app(): AppController {
@@ -142,39 +145,76 @@ export struct HomeRecordsView {
   build() {
     Column() {
       /* Top header */
-      Row({ space: 10 }) {
+      Row({ space: 8 }) {
+        if (this.isPadSidebar) {
+          Image($r('app.media.app_icon'))
+            .width(34)
+            .height(34)
+            .borderRadius(8)
+        }
         Text(this.L('会议记录'))
-          .fontSize(30)
+          .fontSize(this.isPadSidebar ? 24 : 30)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.p().ink)
           .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
 
         Button(this.L('导入'))
-          .height(38)
-          .borderRadius(19)
-          .backgroundColor(this.p().card)
+          .height(34)
+          .padding({ left: 12, right: 12 })
+          .borderRadius(17)
+          .backgroundColor(this.isPadSidebar ? this.p().ground : this.p().card)
           .fontColor(this.p().ink)
-          .fontSize(14)
+          .fontSize(13)
           .onClick(() => {
             this.app().pickAndImportAudio().then((id: string | null) => {
               if (id !== null) this.onOpenLive();
             });
           })
 
-        Button(this.showSearch ? this.L('关闭') : this.L('搜索'))
-          .height(38)
-          .borderRadius(19)
-          .backgroundColor(this.showSearch ? this.p().ink : this.p().card)
-          .fontColor(this.showSearch ? (this.isDark ? '#15171C' : '#FFFFFF') : this.p().ink)
-          .fontSize(14)
-          .onClick(() => {
-            this.showSearch = !this.showSearch;
-            if (!this.showSearch) this.searchText = '';
-          })
+        if (this.isPadSidebar) {
+          Button(this.L('设置'))
+            .height(34)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(17)
+            .backgroundColor(this.settingsActive ? this.p().ink : this.p().ground)
+            .fontColor(this.settingsActive ? (this.isDark ? '#15171C' : '#FFFFFF') : this.p().ink)
+            .fontSize(13)
+            .fontWeight(this.settingsActive ? FontWeight.Bold : FontWeight.Normal)
+            .onClick(() => this.onOpenSettings())
+        } else {
+          Button(this.showSearch ? this.L('关闭') : this.L('搜索'))
+            .height(34)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(17)
+            .backgroundColor(this.showSearch ? this.p().ink : this.p().card)
+            .fontColor(this.showSearch ? (this.isDark ? '#15171C' : '#FFFFFF') : this.p().ink)
+            .fontSize(13)
+            .onClick(() => {
+              this.showSearch = !this.showSearch;
+              if (!this.showSearch) this.searchText = '';
+            })
+        }
       }
       .width('100%')
-      .padding({ left: 18, right: 18, top: this.topSafe + 10, bottom: 8 })
+      .padding({
+        left: this.isPadSidebar ? 14 : 18,
+        right: this.isPadSidebar ? 14 : 18,
+        top: this.isPadSidebar ? 14 : 10,
+        bottom: 8
+      })
       .alignItems(VerticalAlign.Center)
+
+      if (this.isPadSidebar) {
+        TextInput({ placeholder: this.L('搜索会议、人名、术语、全文内容…'), text: this.searchText })
+          .onChange((val: string) => { this.searchText = val; })
+          .height(38)
+          .borderRadius(12)
+          .backgroundColor(this.p().ground)
+          .fontColor(this.p().ink)
+          .margin({ left: 14, right: 14, bottom: 8 })
+      }
 
       Scroll() {
         Column({ space: 14 }) {
@@ -393,9 +433,9 @@ export struct HomeRecordsView {
               .width('100%')
             }
             .width('100%')
-            .padding(18)
-            .backgroundColor(this.p().card)
-            .borderRadius(28)
+            .padding(this.isPadSidebar ? 14 : 18)
+            .backgroundColor(this.isPadSidebar ? this.p().ground : this.p().card)
+            .borderRadius(this.isPadSidebar ? 20 : 28)
             .alignItems(HorizontalAlign.Start)
           }
 
@@ -424,9 +464,9 @@ export struct HomeRecordsView {
                 .onClick(() => this.onOpenAiSettings())
             }
             .width('100%')
-            .padding(16)
-            .backgroundColor(this.p().card)
-            .borderRadius(22)
+            .padding(14)
+            .backgroundColor(this.isPadSidebar ? this.p().ground : this.p().card)
+            .borderRadius(this.isPadSidebar ? 18 : 22)
           }
 
           /* Search & Filter bar */
@@ -565,13 +605,16 @@ export struct HomeRecordsView {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 6, bottom: this.bottomSafe + 108 })
+        .padding({ left: this.isPadSidebar ? 14 : 16, right: this.isPadSidebar ? 14 : 16, top: 4, bottom: this.isPadSidebar ? 24 : (this.bottomSafe + 108) })
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%')
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.p().ground)
+    .padding({ top: this.isPadSidebar ? 0 : this.topSafe })
+    .backgroundColor(this.isPadSidebar ? this.p().card : this.p().ground)
+    .borderRadius(this.isPadSidebar ? 24 : 0)
   }
 }

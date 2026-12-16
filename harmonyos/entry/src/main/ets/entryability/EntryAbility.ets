@@ -7,7 +7,7 @@
  */
 
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
-import { display, window } from '@kit.ArkUI';
+import { display, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { AppController } from '../platform/AppController';
 import { Log } from '../core/Support';
 
@@ -66,6 +66,11 @@ export default class EntryAbility extends UIAbility {
         Log.d(`ability: loadContent failed ${err.code}`);
         return;
       }
+      windowStage.getMainWindow().then((win: window.Window) => {
+        try {
+          win.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+        } catch (_e) {}
+      }).catch(() => {});
     });
   }
 

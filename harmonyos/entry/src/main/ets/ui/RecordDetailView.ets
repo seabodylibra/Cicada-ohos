@@ -333,13 +333,25 @@ export struct RecordDetailView {
   build() {
     Column() {
       if (this.session() === null) {
-        Column({ space: 8 }) {
+        Column({ space: 12 }) {
+          Image($r('app.media.app_icon'))
+            .width(56)
+            .height(56)
+            .borderRadius(14)
+            .opacity(0.92)
           Text(this.L('选择一场会议查看纪要与文字记录'))
-            .fontSize(15)
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.p().ink)
+          Text(this.L('点击上方「开始听」或「导入录音转写」开始你的第一场记录'))
+            .fontSize(13)
             .fontColor(this.p().secondary)
+            .textAlign(TextAlign.Center)
+            .constraintSize({ maxWidth: 320 })
         }
         .width('100%')
         .height('100%')
+        .padding(24)
         .justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Center)
       } else {
@@ -490,6 +502,7 @@ export struct RecordDetailView {
           .width('100%')
           .padding({ left: 18, right: 18, top: 6, bottom: 96 })
         }
+        .align(Alignment.Top)
         .layoutWeight(1)
         .width('100%')
 

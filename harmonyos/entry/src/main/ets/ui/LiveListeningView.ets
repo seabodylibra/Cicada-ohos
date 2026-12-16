@@ -171,6 +171,7 @@ export struct LiveListeningView {
       .width('100%')
       .padding({ bottom: 20 })
     }
+    .align(Alignment.Top)
     .width('100%')
     .layoutWeight(1)
   }
@@ -424,6 +425,7 @@ export struct LiveListeningView {
                 .backgroundColor(this.p().card)
                 .borderRadius(22)
             }
+            .align(Alignment.Top)
             .width('100%')
             .layoutWeight(1)
           }
@@ -464,6 +466,7 @@ export struct LiveListeningView {
               .backgroundColor(this.p().card)
               .borderRadius(24)
           }
+          .align(Alignment.Top)
           .width('100%')
           .layoutWeight(1)
           .padding({ left: 16, right: 16 })

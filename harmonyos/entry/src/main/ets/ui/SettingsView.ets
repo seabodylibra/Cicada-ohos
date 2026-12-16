@@ -300,7 +300,7 @@ export struct SettingsView {
             Row() {
               Column({ space: 2 }) {
                 Text(m.id).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.p().ink)
-                if (m.note.length > 0) Text(m.note).fontSize(12).fontColor(this.p().secondary)
+                if (m.note.length > 0) Text(this.L(m.note)).fontSize(12).fontColor(this.p().secondary)
               }
               .layoutWeight(1).alignItems(HorizontalAlign.Start)
               if (this.app().ling.config.textModel === m.id) {
@@ -323,7 +323,7 @@ export struct SettingsView {
               Row() {
                 Column({ space: 2 }) {
                   Text(m.id).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.p().ink)
-                  if (m.note.length > 0) Text(m.note).fontSize(12).fontColor(this.p().secondary)
+                  if (m.note.length > 0) Text(this.L(m.note)).fontSize(12).fontColor(this.p().secondary)
                 }
                 .layoutWeight(1).alignItems(HorizontalAlign.Start)
                 if (this.app().ling.config.hearModel === m.id) {
@@ -634,7 +634,7 @@ export struct SettingsView {
               Row() {
                 Column({ space: 2 }) {
                   Text(this.L('专业词表管理')).fontSize(15).fontColor(this.p().ink)
-                  Text(`${this.app().vocabulary.terms.length} 个词条`).fontSize(12).fontColor(this.p().secondary)
+                  Text(this.LF('%d 个词条', this.app().vocabulary.terms.length)).fontSize(12).fontColor(this.p().secondary)
                 }.layoutWeight(1).alignItems(HorizontalAlign.Start)
                 Text('›').fontSize(20).fontColor(this.p().tertiary)
               }.width('100%').padding(16)
@@ -711,11 +711,11 @@ export struct SettingsView {
 
             /* License & Upstream Attribution */
             Column({ space: 4 }) {
-              Text(`知了 Cicada-ohos v${this.app().version} · HarmonyOS NEXT`)
+              Text(`Cicada-ohos v${this.app().version} · HarmonyOS NEXT`)
                 .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.p().secondary)
-              Text('基于 wquguru/cicada 移植 · Apache-2.0 开源协议')
+              Text(this.L('基于 wquguru/cicada 移植 · Apache-2.0 开源协议'))
                 .fontSize(12).fontColor(this.p().tertiary)
-              Text('端侧声纹模型：WeSpeaker ResNet34-LM (VoxCeleb, CC BY 4.0)')
+              Text(this.L('端侧声纹模型：WeSpeaker ResNet34-LM (VoxCeleb, CC BY 4.0)'))
                 .fontSize(12).fontColor(this.p().tertiary)
             }
             .width('100%').padding({ top: 6, bottom: 20 }).alignItems(HorizontalAlign.Center)
@@ -723,13 +723,15 @@ export struct SettingsView {
         }
         .width('100%')
         .constraintSize({ maxWidth: 680 })
-        .padding({ left: 16, right: 16, top: this.topSafe + 10, bottom: this.bottomSafe + 108 })
+        .padding({ left: 16, right: 16, top: 10, bottom: this.bottomSafe + 108 })
       }
+      .align(Alignment.Top)
       .width('100%')
       .layoutWeight(1)
     }
     .width('100%')
     .height('100%')
+    .padding({ top: this.topSafe })
     .backgroundColor(this.p().ground)
     .alignItems(HorizontalAlign.Center)
   }

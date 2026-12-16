@@ -20,6 +20,7 @@ import { CicadaTheme, ColorPalette } from '../ui/Theme';
 struct Index {
   @StorageProp('cicadaRev') @Watch('onRevChanged') rev: number = 0;
   @StorageProp('isDarkMode') isDark: boolean = false;
+  @StorageProp('topSafeVp') topSafe: number = 38;
   @StorageProp('bottomSafeVp') bottomSafe: number = 24;
   @StorageProp('windowWidthVp') windowWidth: number = 390;
 
@@ -91,14 +92,19 @@ struct Index {
           }
         })
       } else if (CicadaTheme.isWide(this.windowWidth)) {
-        /* Tablet / Landscape / 2-in-1 Adaptive 2-Pane Split Layout */
-        Row() {
+        /* Tablet / Landscape / 2-in-1 Adaptive 2-Pane Split Layout (modeled on official iPad PadRoot) */
+        Row({ space: 0 }) {
           Column() {
             HomeRecordsView({
+              isPadSidebar: true,
+              settingsActive: this.activeTab === 1,
               onOpenLive: () => { this.inLiveView = true; },
               onOpenRecord: (sid: string) => {
                 this.activeTab = 0;
                 this.selectSession(sid);
+              },
+              onOpenSettings: () => {
+                this.activeTab = this.activeTab === 1 ? 0 : 1;
               },
               onOpenAiSettings: () => {
                 AppStorage.setOrCreate('cicadaSettingsTarget', 'ai');
@@ -106,9 +112,9 @@ struct Index {
               }
             })
           }
-          .width(360)
+          .width(Math.min(400, Math.max(340, Math.round(this.windowWidth * 0.32))))
           .height('100%')
-          .border({ width: { right: 1 }, color: this.p().divider })
+          .padding({ left: 12, right: 6, top: this.topSafe + 6, bottom: this.bottomSafe + 8 })
 
           Column() {
             if (this.activeTab === 1) {
@@ -118,7 +124,9 @@ struct Index {
               })
             } else {
               RecordDetailView({
-                sessionId: this.selectedSessionId,
+                sessionId: this.selectedSessionId.length > 0
+                  ? this.selectedSessionId
+                  : (AppController.get().store.all().length > 0 ? AppController.get().store.all()[0].id : ''),
                 showBack: false,
                 onDeleted: () => { this.selectSession(''); },
                 onRetranscribeStarted: () => { this.inLiveView = true; }
@@ -127,6 +135,7 @@ struct Index {
           }
           .layoutWeight(1)
           .height('100%')
+          .border({ width: { left: 1 }, color: this.p().divider })
         }
         .width('100%')
         .height('100%')
@@ -154,8 +163,8 @@ struct Index {
         }
       }
 
-      /* Floating Bottom Navigation Pill (hidden during onboarding, live view, phone detail view, or settings subpage) */
-      if (!this.showOnboarding && !this.inLiveView && !(this.activeTab === 1 && this.inSettingsSubPage) && (CicadaTheme.isWide(this.windowWidth) || this.selectedSessionId.length === 0)) {
+      /* Floating Bottom Navigation Pill (Phone / narrow mode ONLY — Tablet uses iPad-style sidebar Settings button) */
+      if (!this.showOnboarding && !this.inLiveView && !CicadaTheme.isWide(this.windowWidth) && !(this.activeTab === 1 && this.inSettingsSubPage) && this.selectedSessionId.length === 0) {
         Row({ space: 6 }) {
           Button(this.L('会议记录'))
             .height(44)

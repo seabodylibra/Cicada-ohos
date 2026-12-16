@@ -123,20 +123,27 @@ export struct OnboardingView {
       .padding({ left: 20, right: 20, top: this.topSafe + 16, bottom: 12 })
 
       Scroll() {
-        Column({ space: 18 }) {
+        Column({ space: 12 }) {
           if (this.step === 0) {
-            Image($r('app.media.app_icon'))
-              .width(64)
-              .height(64)
-              .borderRadius(15)
-            Text(this.L('欢迎使用知了 · Cicada'))
-              .fontSize(28)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.p().ink)
-            Text(this.L('原生鸿蒙实时双语字幕、同声传译与 AI 会议纪要客户端。先选择并配置你的 AI 服务，API Key 将仅存于鸿蒙系统硬件安全存储（AssetStoreKit）。'))
-              .fontSize(15)
-              .lineHeight(22)
-              .fontColor(this.p().secondary)
+            Row({ space: 12 }) {
+              Image($r('app.media.app_icon'))
+                .width(48)
+                .height(48)
+                .borderRadius(12)
+              Column({ space: 2 }) {
+                Text(this.L('欢迎使用知了 · Cicada'))
+                  .fontSize(24)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.p().ink)
+                Text(this.L('识别、翻译和纪要都靠它，API Key 仅硬件加密存于本机'))
+                  .fontSize(13)
+                  .fontColor(this.p().secondary)
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
 
             /* Provider selector */
             Column({ space: 12 }) {
@@ -406,6 +413,7 @@ export struct OnboardingView {
         .padding({ left: 20, right: 20, top: 8, bottom: 32 })
         .alignItems(HorizontalAlign.Start)
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%')
 

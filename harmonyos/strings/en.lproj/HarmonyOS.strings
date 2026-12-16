@@ -150,3 +150,15 @@
 "麦克风当前被通话或其他应用占用，空闲后将自动恢复采集" = "Microphone busy (call or other app); recording will resume automatically";
 "麦克风权限" = "Microphone Permission";
 "麦克风采集异常中断" = "Microphone capture interrupted";
+"%d 个词条" = "%d terms";
+"基于 wquguru/cicada 移植 · Apache-2.0 开源协议" = "Ported from wquguru/cicada · Apache-2.0 License";
+"端侧声纹模型：WeSpeaker ResNet34-LM (VoxCeleb, CC BY 4.0)" = "On-device voiceprint: WeSpeaker ResNet34-LM (VoxCeleb, CC BY 4.0)";
+"识别、翻译和纪要都靠它，API Key 仅硬件加密存于本机" = "Powers speech, translation & notes; API key stays encrypted on device";
+"和 Ling 同款" = "Same as Ling";
+"中文好" = "Strong Chinese";
+"没人说话时不乱写" = "Quiet during silence";
+"更快" = "Faster";
+"最快，偶尔把杂音写成本字" = "Fastest; may transcribe noise";
+"最快，偶尔把杂音写成字" = "Fastest; may transcribe noise";
+"更准" = "More accurate";
+"更快、更省" = "Faster & cheaper";
