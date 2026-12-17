@@ -10,6 +10,8 @@ import { HarmonyFileSystem } from './HarmonyFileSystem';
 
 export class NativeVoiceprints implements Voiceprinter {
   private handle: number = 0;
+  private pending: number = 0;
+  private closing: boolean = false;
 
   constructor(fs: HarmonyFileSystem) {
     const target = `${fs.modelsDir()}/voiceprint.bin`;
@@ -32,21 +34,27 @@ export class NativeVoiceprints implements Voiceprinter {
   }
 
   get available(): boolean {
-    return this.handle !== 0;
+    return !this.closing && this.handle !== 0;
   }
 
   async embed(samples: Int16Array): Promise<Float32Array | null> {
-    if (this.handle === 0 || samples.length === 0) {
+    if (!this.available || samples.length === 0) {
       return null;
     }
+    this.pending++;
     try {
       return await native.voiceprintEmbedAsync(this.handle, samples);
     } catch (_e) {
       return null;
+    } finally {
+      this.pending--;
+      if (this.closing && this.pending === 0) this.release();
     }
   }
 
   release(): void {
+    this.closing = true;
+    if (this.pending > 0) return;
     if (this.handle !== 0) {
       try {
         native.voiceprintFree(this.handle);

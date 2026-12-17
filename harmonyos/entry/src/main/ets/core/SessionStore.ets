@@ -120,6 +120,8 @@ export class SessionStore {
     if (this.backend.exists(wav)) return wav;
     const m4a = this.audioM4aPath(id);
     if (this.backend.exists(m4a)) return m4a;
+    const aac = `${this.folderPath(id)}/system.aac`;
+    if (this.backend.exists(aac)) return aac;
     return null;
   }
 

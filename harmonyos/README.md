@@ -4,9 +4,9 @@
 
 ## 核心能力
 
-- **高质量录音与 90–120 分钟课堂长时稳定运行**：
-  - `@kit.AudioKit`（`AudioCapturer` 16 kHz / 16-bit / 单声道）+ `@kit.BackgroundTasksKit`（`BackgroundMode.AUDIO_RECORDING` 后台长时任务）+ `@kit.AVSessionKit` 音频会话保活。
-  - **O(1) 内存流式 WAV 录制**：音频直接流式落盘至 `<session>/system.wav`，每 10 秒刷写 RIFF 头部并 `fsync`，即便系统意外终止也不丢失已录音频。
+- **麦克风与后台录音**：
+  - `@kit.AudioKit`（`AudioCapturer` 16 kHz / 16-bit / 单声道）+ `@kit.BackgroundTasksKit`（`audioRecording` 长时任务）。已通过[平板短时锁屏测试](RECORDING_AUDIT.md)，90–120 分钟连续录课仍需验证。
+  - **AAC 录音**。实时录音以 16 kHz 单声道、目标 32 kbps 写入 `system.aac`，结束后封装为 `system.m4a`。编码器启动失败时回退 WAV，保留旧录音兼容。Ling 语音分段目标 24 kbps，其他服务商保持 WAV。
   - **断网缓存与自动续传**：集成 `@kit.NetworkKit` 实时网络监听，断网时有界队列缓存语音分段，网络恢复后自动补转写并同步更新纪要。
   - **长课堂分段总结**：延续上游超过 100 分钟自动分段并行生成 + 汇总合并机制，避免上下文超长截断。
 - **实时语音识别、双语字幕与面对面同传**：

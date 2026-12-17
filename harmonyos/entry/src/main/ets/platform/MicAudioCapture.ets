@@ -93,10 +93,10 @@ export class MicAudioCapture implements AudioSource {
     });
 
     cap.on('readData', (buffer: ArrayBuffer) => {
-      if (!this.running || this.onSamples === null || buffer.byteLength < 2) {
+      if (!this.running || this.capturer !== cap || this.silenced || this.onSamples === null || buffer.byteLength < 2) {
         return;
       }
-      const raw = new Int16Array(buffer.slice(0));
+      const raw = new Int16Array(buffer, 0, Math.floor(buffer.byteLength / 2));
       const pcm = this.activeRateHz === SAMPLE_RATE ? raw : this.downsampleTo16k(raw, this.activeRateHz);
       if (pcm.length === 0) return;
 
@@ -104,20 +104,15 @@ export class MicAudioCapture implements AudioSource {
     });
 
     cap.on('audioInterrupt', (event: audio.InterruptEvent) => {
-      if (event.forceType === audio.InterruptForceType.INTERRUPT_FORCE) {
-        if (event.hintType === audio.InterruptHint.INTERRUPT_HINT_PAUSE ||
-            event.hintType === audio.InterruptHint.INTERRUPT_HINT_STOP) {
-          this.silenced = true;
-          if (this.onSilencedChange !== null) this.onSilencedChange(true);
-          Log.d(`mic: interrupted force hint=${event.hintType}`);
-        }
-      } else if (event.hintType === audio.InterruptHint.INTERRUPT_HINT_RESUME) {
-        this.silenced = false;
-        if (this.onSilencedChange !== null) this.onSilencedChange(false);
-        if (this.running && this.capturer !== null) {
-          this.capturer.start().catch(() => {});
-        }
-        Log.d('mic: resumed after audio interruption');
+      if (!this.running || this.capturer !== cap) return;
+      if (event.hintType === audio.InterruptHint.INTERRUPT_HINT_STOP) {
+        this.endCapture('focus_stop');
+      } else if (event.hintType === audio.InterruptHint.INTERRUPT_HINT_PAUSE) {
+        this.focusRevision++;
+        this.silenced = true;
+        if (this.onSilencedChange !== null) this.onSilencedChange(true);
+      } else if (event.hintType === audio.InterruptHint.INTERRUPT_HINT_RESUME && this.silenced && !this.resuming) {
+        this.resumeCapture(cap, this.focusRevision);
       }
     });
 
@@ -130,6 +125,28 @@ export class MicAudioCapture implements AudioSource {
       }
     } catch (_e) {}
     Log.d(`mic: started AudioCapturer ${profile.label}${devDesc}`);
+  }
+
+  private focusRevision: number = 0;
+  private resuming: boolean = false;
+
+  private endCapture(reason: string): void {
+    this.running = false;
+    if (this.onEnded !== null) this.onEnded(reason);
+  }
+
+  private async resumeCapture(cap: audio.AudioCapturer, revision: number): Promise<void> {
+    this.resuming = true;
+    try {
+      if (cap.state !== audio.AudioState.STATE_RUNNING) await cap.start();
+      if (!this.running || this.capturer !== cap || revision !== this.focusRevision) return;
+      this.silenced = false;
+      if (this.onSilencedChange !== null) this.onSilencedChange(false);
+    } catch (_e) {
+      if (this.running && this.capturer === cap && revision === this.focusRevision) this.endCapture('resume_failed');
+    } finally {
+      this.resuming = false;
+    }
   }
 
   private downsampleTo16k(src: Int16Array, srcRate: number): Int16Array {
@@ -157,6 +174,10 @@ export class MicAudioCapture implements AudioSource {
     const cap = this.capturer;
     this.capturer = null;
     if (cap !== null) {
+      try {
+        const lost = cap.getOverflowCountSync();
+        if (lost > 0) Log.d(`mic: overflow frames=${lost}`);
+      } catch (_e) {}
       try { cap.off('readData'); } catch (_e) {}
       try { cap.off('audioInterrupt'); } catch (_e) {}
       try { cap.off('stateChange'); } catch (_e) {}

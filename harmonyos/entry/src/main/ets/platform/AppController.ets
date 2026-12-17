@@ -3,7 +3,7 @@
  * - SecureKeyStore (@kit.AssetStoreKit)
  * - HarmonyFileSystem + SessionStore + Vocabulary + PinyinTable + Strings
  * - LingClient + Translator + NotesEngine + LiveFixes + SpeakerTagger (native voiceprint.c) + SpeakerNamer
- * - MicAudioCapture + SystemAudioCapture (native OH_AVScreenCapture) + BackgroundKeepAlive + StreamingWavRecorder
+ * - MicAudioCapture + SystemAudioCapture (native OH_AVScreenCapture) + BackgroundKeepAlive + MeetingRecorder
  * - AudioPlayerService (AVPlayer + AudioRenderer + CoreSpeechKit TTS)
  * - FolderExportService (Obsidian authorized folder / Download mode / single-file export)
  * - FloatingSubtitleWindow (draggable privacy-aware SubWindow)
@@ -17,7 +17,7 @@ import { i18n } from '@kit.LocalizationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import native from 'libcicada_native.so';
-import { AudioSource, SAMPLE_RATE, Wav } from '../core/Audio';
+import { AudioSource, Clip, SAMPLE_RATE, Wav } from '../core/Audio';
 import { PinyinTable } from '../core/Correction';
 import { TranscriptExport } from '../core/Export';
 import { JsonCodec } from '../core/JsonCodec';
@@ -38,7 +38,7 @@ import { Translator } from '../core/Translator';
 import { Vocabulary } from '../core/Vocabulary';
 import { VoiceCatalog } from '../core/Voices';
 import { AudioPlayerService } from './AudioPlayerService';
-import { BackgroundKeepAlive, StreamingWavRecorder } from './BackgroundRecorder';
+import { BackgroundKeepAlive, MeetingRecorder } from './BackgroundRecorder';
 import { FloatingSubtitleWindow } from './FloatingSubtitleWindow';
 import { FolderExportService } from './FolderExportService';
 import { HarmonyFileSystem } from './HarmonyFileSystem';
@@ -152,7 +152,8 @@ export class AppController {
   readonly speakers: SpeakerTagger;
   readonly namer: SpeakerNamer;
   readonly listen: ListenEngine;
-  readonly recorder: StreamingWavRecorder;
+  readonly recorder: MeetingRecorder;
+  private stopping: Promise<string | null> | null = null;
   readonly keepAlive: BackgroundKeepAlive;
   readonly player: AudioPlayerService;
   readonly folderExport: FolderExportService;
@@ -248,8 +249,21 @@ export class AppController {
       this.speakAloud(text, lang).catch(() => {});
     };
 
-    this.recorder = new StreamingWavRecorder();
+    this.recorder = new MeetingRecorder();
+    this.recorder.onFailure = (): void => {
+      this.startError = Strings.L('录音保存异常，请检查剩余空间');
+      if (this.listen.listening && this.stopping === null) {
+        this.stopListening().catch(() => {});
+      }
+      this.notifyUi();
+    };
+    this.listen.encoder = async (pcm: Int16Array): Promise<Clip | null> => {
+      const bytes = await native.encodeAac(pcm);
+      if (bytes === null || bytes.byteLength < 8) return null;
+      return new Clip(new Uint8Array(bytes), 'audio/aac');
+    };
     this.keepAlive = new BackgroundKeepAlive(context);
+    this.keepAlive.onCanceled = (): void => this.notifyUi();
     this.player = new AudioPlayerService();
     this.folderExport = new FolderExportService(context, this.fs, this.store, this.settings);
     this.floatingWindow = new FloatingSubtitleWindow();
@@ -311,6 +325,7 @@ export class AppController {
 
   notifyUi(): void {
     const now = Date.now();
+    if (!this.foreground) return;
     if (!this.notifyPending && now - this.lastNotifyMs >= 32) {
       this.lastNotifyMs = now;
       this.rev++;
@@ -321,6 +336,7 @@ export class AppController {
     this.notifyPending = true;
     setTimeout(() => {
       this.notifyPending = false;
+      if (!this.foreground) return;
       this.lastNotifyMs = Date.now();
       this.rev++;
       AppStorage.setOrCreate('cicadaRev', this.rev);
@@ -328,6 +344,7 @@ export class AppController {
   }
 
   async startListening(kind: string = this.settings.source): Promise<boolean> {
+    if (this.stopping !== null) return false;
     if (this.listen.listening) return true;
     this.startError = null;
     this.autoEndedNotice = null;
@@ -369,7 +386,7 @@ export class AppController {
         this.notifyUi();
       };
       micCap.onEnded = (_reason: string | null): void => {
-        this.startError = Strings.L('麦克风采集异常中断');
+        this.startError = Strings.L('麦克风采集已中断，请手动重新开始');
         this.stopListening().catch(() => {});
       };
       source = micCap;
@@ -377,15 +394,17 @@ export class AppController {
 
     let createdSessionId: string | null = null;
     try {
-      await this.keepAlive.start();
+      if (!await this.keepAlive.start()) this.notifyUi();
       const session = this.store.begin();
       createdSessionId = session.id;
       let tap: ((pcm: Int16Array) => void) | null = null;
       if (this.settings.recordAudio) {
         const wavPath = this.store.audioWavPath(session.id);
-        if (this.recorder.start(wavPath)) {
-          tap = (pcm: Int16Array): void => this.recorder.write(pcm);
+        if (!this.recorder.start(wavPath, this.store.audioM4aPath(session.id))) {
+          this.startError = Strings.L('录音保存异常，请检查剩余空间');
+          throw new Error('recording_unavailable');
         }
+        tap = (pcm: Int16Array): void => this.recorder.write(pcm);
       }
       await this.listen.start(source, kind, session.id, tap);
 
@@ -404,33 +423,39 @@ export class AppController {
     } catch (err) {
       Log.d(`listen: startListening failed ${err instanceof Error ? err.message : 'err'}`);
       this.listen.tap = null;
-      this.recorder.stop();
+      await this.recorder.stop();
       if (createdSessionId !== null) {
         this.store.end(createdSessionId);
       }
       await this.keepAlive.stop();
-      this.startError = kind === 'playback'
+      this.startError = this.startError ?? (kind === 'playback'
         ? Strings.L('系统内部音频采集未能启动，可切换为「面对面 / 麦克风」模式')
-        : Strings.L('无法启动麦克风采集，请检查权限或是否被其他应用占用');
+        : Strings.L('无法启动麦克风采集，请检查权限或是否被其他应用占用'));
       this.notifyUi();
       return false;
     }
   }
 
-  async stopListening(): Promise<string | null> {
+  stopListening(): Promise<string | null> {
+    if (this.stopping !== null) return this.stopping;
+    const pending = this.finishListening().finally(() => {
+      this.stopping = null;
+    });
+    this.stopping = pending;
+    return pending;
+  }
+
+  private async finishListening(): Promise<string | null> {
     this.stopTimers();
     this.endWatch = null;
     this.player.stopTts();
     const id = this.listen.sessionId;
     this.listen.tap = null;
     const savedAudio = this.recorder.stop();
-    if (id !== null && savedAudio) {
-      this.store.update(id, (s: Session) => {
-        s.hasAudio = true;
-      });
-    }
     if (this.listen.listening) {
-      await this.listen.stop();
+      await this.listen.stop(null, savedAudio);
+    } else {
+      await savedAudio;
     }
     if (id !== null) {
       this.namer.guess(id, true);
@@ -468,6 +493,7 @@ export class AppController {
 
   setForeground(active: boolean): void {
     this.foreground = active;
+    this.listen.deferVoiceprints = !active;
     this.updateClock();
     if (active) this.notifyUi();
   }
@@ -688,7 +714,6 @@ export class AppController {
     this.importStatus.error = null;
     this.notifyUi();
 
-    await this.keepAlive.start();
     const src = new PcmPlaybackImportSource(pcm, (done: number, total: number) => {
       this.importStatus.doneSec = done;
       this.importStatus.totalSec = total;
@@ -736,7 +761,7 @@ export class AppController {
 
   async shutdown(): Promise<void> {
     this.stopTimers();
-    if (this.listen.listening) {
+    if (this.listen.listening || this.stopping !== null) {
       await this.stopListening();
     }
     await this.player.stopPlayback();

@@ -3,7 +3,7 @@
  * voiced zero-crossing short-word detector, and PressSpeech hold-to-talk validator.
  */
 
-import { SAMPLE_RATE, Wav } from './Audio';
+import { SAMPLE_RATE } from './Audio';
 
 export class Segment {
   readonly index: number;
@@ -56,8 +56,8 @@ export class VoiceGate {
 
 class PreRollFrame {
   readonly frame: Int16Array;
-  readonly level: number;
-  readonly high: number;
+  level: number;
+  high: number;
 
   constructor(frame: Int16Array, level: number, high: number) {
     this.frame = frame;
@@ -80,24 +80,12 @@ class ShortList {
       next.set(this.buf.subarray(0, this.size), 0);
       this.buf = next;
     }
-    this.buf.set(src.subarray(from, to), this.size);
+    this.buf.set(from === 0 && to === src.length ? src : src.subarray(from, to), this.size);
     this.size += n;
   }
 
   slice(from: number, to: number): Int16Array {
     return this.buf.slice(from, to);
-  }
-
-  removeFirst(n: number): void {
-    if (n <= 0) {
-      return;
-    }
-    if (n >= this.size) {
-      this.size = 0;
-      return;
-    }
-    this.buf.copyWithin(0, n, this.size);
-    this.size -= n;
   }
 
   clear(): void {
@@ -129,7 +117,9 @@ export class Segmenter {
   static above = 0.25;
 
   private readonly gate: VoiceGate | null;
-  private readonly pending = new ShortList();
+  private readonly pending = new Int16Array(Segmenter.FRAME);
+  private pendingSize: number = 0;
+  level: number = 0.0;
   private readonly current = new ShortList();
   private levels: number[] = [];
   private highs: number[] = [];
@@ -155,14 +145,23 @@ export class Segmenter {
   }
 
   feed(samples: Int16Array): void {
-    this.pending.addAll(samples, 0, samples.length);
-    const whole = Math.floor(this.pending.size / Segmenter.FRAME) * Segmenter.FRAME;
     let i = 0;
-    while (i < whole) {
-      this.step(this.pending.slice(i, i + Segmenter.FRAME));
+    if (this.pendingSize > 0) {
+      i = Math.min(samples.length, Segmenter.FRAME - this.pendingSize);
+      this.pending.set(samples.subarray(0, i), this.pendingSize);
+      this.pendingSize += i;
+      if (this.pendingSize < Segmenter.FRAME) return;
+      this.pendingSize = 0;
+      this.step(this.pending);
+    }
+    while (i + Segmenter.FRAME <= samples.length) {
+      this.step(samples.subarray(i, i + Segmenter.FRAME));
       i += Segmenter.FRAME;
     }
-    this.pending.removeFirst(whole);
+    if (i < samples.length) {
+      this.pending.set(samples.subarray(i));
+      this.pendingSize = samples.length - i;
+    }
   }
 
   flush(): void {
@@ -202,8 +201,8 @@ export class Segmenter {
   }
 
   private step(frame: Int16Array): void {
-    const level = Wav.rms(frame);
-    const highVal = this.high(frame);
+    const highVal = this.measureFrame(frame);
+    const level = this.level;
     this.line = this.gate !== null ? this.gate.threshold : Segmenter.threshold;
     const loud = this.isSpeech(frame, level);
     const now = this.consumed / Segmenter.RATE;
@@ -216,10 +215,15 @@ export class Segmenter {
         while (this.idle.length > maxIdle) {
           this.idle.shift();
         }
-        this.before.push(new PreRollFrame(frame, level, highVal));
         const maxPre = (Segmenter.PRE_ROLL * Segmenter.RATE) / Segmenter.FRAME + 1;
-        while (this.before.length > maxPre) {
-          this.before.shift();
+        const oldest = this.before.length >= maxPre ? this.before.shift() : undefined;
+        if (oldest !== undefined) {
+          oldest.frame.set(frame);
+          oldest.level = level;
+          oldest.high = highVal;
+          this.before.push(oldest);
+        } else {
+          this.before.push(new PreRollFrame(frame.slice(), level, highVal));
         }
         return;
       }
@@ -373,17 +377,20 @@ export class Segmenter {
     return slow >= 2;
   }
 
-  private high(frame: Int16Array): number {
+  private measureFrame(frame: Int16Array): number {
     const a = Segmenter.HIGH_PASS;
     let x0 = this.hx;
     let y = this.hy;
+    let squares = 0.0;
     let total = 0.0;
     for (let i = 0; i < frame.length; i++) {
       const x = frame[i];
+      squares += x * x;
       y = a * (y + x - x0);
       x0 = x;
       total += y * y;
     }
+    this.level = Math.sqrt(squares / frame.length) / 32768.0;
     this.hx = x0;
     this.hy = y;
     return frame.length === 0 ? 0.0 : Math.sqrt(total / frame.length) / 32768.0;

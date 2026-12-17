@@ -8,6 +8,7 @@
  */
 
 #include <napi/native_api.h>
+#include "pcm_view.h"
 #include <hilog/log.h>
 #include <multimedia/player_framework/native_avscreen_capture.h>
 #include <multimedia/player_framework/native_avscreen_capture_base.h>
@@ -156,12 +157,7 @@ static napi_value VoiceprintEmbedAsync(napi_env env, napi_callback_info info) {
     bool isTyped = false;
     napi_is_typedarray(env, args[1], &isTyped);
     if (isTyped) {
-        napi_typedarray_type type;
-        size_t length = 0;
-        napi_value ab;
-        size_t offset = 0;
-        napi_get_typedarray_info(env, args[1], &type, &length, &raw, &ab, &offset);
-        byteLen = length * sizeof(int16_t);
+        raw = pcmData(env, args[1], &byteLen);
     } else {
         napi_get_arraybuffer_info(env, args[1], &raw, &byteLen);
     }
@@ -738,7 +734,10 @@ static napi_value DecodeAudioFileToPcm16k(napi_env env, napi_callback_info info)
 }
 
 EXTERN_C_START
+void RegisterAac(napi_env env, napi_value exports);
+
 static napi_value Init(napi_env env, napi_value exports) {
+    RegisterAac(env, exports);
     napi_property_descriptor desc[] = {
         { "voiceprintLoad", NULL, VoiceprintLoad, NULL, NULL, NULL, napi_default, NULL },
         { "voiceprintDims", NULL, VoiceprintDims, NULL, NULL, NULL, napi_default, NULL },

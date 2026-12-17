@@ -14,6 +14,7 @@ endif()
 
 add_library(cicada_native SHARED
     cicada_napi.c
+    aac.c
     ${VOICEPRINT_C}
 )
 
@@ -25,6 +26,7 @@ target_link_libraries(cicada_native PUBLIC
     libnative_avscreen_capture.so
     libnative_media_avsource.so
     libnative_media_avdemuxer.so
+    libnative_media_avmuxer.so
     libnative_media_acodec.so
     libnative_media_codecbase.so
     libnative_media_core.so

@@ -1,3 +1,8 @@
+export const encodeAac: (pcm: Int16Array) => Promise<ArrayBuffer | null>;
+export const openAac: (fd: number) => Object | null;
+export const writeAac: (session: Object, pcm: Int16Array) => boolean;
+export const finishAac: (session: Object, fd: number) => Promise<number>;
+
 export interface ScreenAudioStatus {
   state: number;
   error: number;

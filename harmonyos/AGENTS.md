@@ -13,6 +13,13 @@ The HarmonyOS NEXT native port (`Cicada-ohos`): built with ArkTS, ArkUI, Harmony
 - Never fabricate HarmonyOS APIs; verify every Kit/NDK signature against the installed SDK `.d.ts` / `.h` headers.
 - Commits use the `(harmonyos)` scope: `feat(harmonyos):` / `fix(harmonyos):`.
 
+## Recording reliability
+
+- Prioritize recoverable audio and background continuity over energy savings and file size. Check Huawei's [audio focus guidance](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/audio-playback-concurrency/) and [background task API](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-resourceschedule-backgroundtaskmanager/) against the installed SDK. Guard APIs above the minimum version.
+- Request audioRecording only for live capture. Surface denial and cancellation. Match cancellation by task ID on API 15+. Never restart on STOP. Resume only a paused, current capturer on RESUME. Finalize existing audio on permanent interruption.
+- Keep capture callbacks short. Preserve ordered PCM, bounded buffering and encoder drain. Use 16 kHz mono AAC-LC (32 kbps local M4A, 24 kbps Ling ADTS). Keep WAV fallback and retain ADTS until M4A publication succeeds. Read Int16Array byteLength and byteOffset explicitly at the native boundary. Suspend hidden UI work independently of capture, transcription and storage.
+- Run the tests and assemble a HAP. Report lock-screen continuity and energy savings only after controlled device runs. See [recording audit](RECORDING_AUDIT.md).
+
 ## Commands
 
 ```powershell

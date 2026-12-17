@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -91,6 +92,324 @@ try {
       console.error(`FAIL: ${name}\n  ${err && err.stack ? err.stack : err}`);
     }
   }
+
+  function loadPlatform(name, kits) {
+    const src = fs.readFileSync(path.join(coreDir, '../platform', name + '.ets'), 'utf8');
+    const { outputText } = ts.transpileModule(src, {
+      compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS }
+    });
+    const exports = {};
+    const modules = { '../core/Support': { Log: { d() {} } }, '../core/Audio': { SAMPLE_RATE: 16000 }, ...kits };
+    new Function('require', 'exports', outputText)(id => modules[id], exports);
+    return exports;
+  }
+
+  await test('AAC recording publishes M4A only after closing, preserves ADTS on mux or rename failure', async () => {
+    for (const mode of ['ok', 'mux', 'rename', 'unavailable', 'write']) {
+      const files = new Map([['/session', 0]]);
+      const fd = [];
+      const fileIo = {
+        OpenMode: {}, accessSync: name => files.has(name),
+        openSync(name) { files.set(name, 0); fd.push(name); return { fd: fd.length - 1 }; },
+        writeSync(id, data, opts = {}) {
+          files.set(fd[id], Math.max(files.get(fd[id]), (opts.offset || 0) + data.byteLength));
+          return data.byteLength;
+        },
+        statSync: name => ({ size: files.get(name) }), closeSync() {}, fsyncSync() {},
+        unlinkSync: name => files.delete(name),
+        renameSync(from, to) {
+          if (mode === 'rename') throw new Error('rename failed');
+          files.set(to, files.get(from));
+          files.delete(from);
+        }
+      };
+      const native = {
+        openAac: id => mode === 'unavailable' ? null : { id },
+        writeAac(handle, pcm) { files.set(fd[handle.id], 512); return mode !== 'write'; },
+        async finishAac(handle, id) {
+          if (mode === 'write') return 0;
+          if (mode === 'mux') return 1;
+          files.set(fd[id], 1200);
+          return 2;
+        }
+      };
+      const { MeetingRecorder } = loadPlatform('BackgroundRecorder', {
+        '@kit.CoreFileKit': { fileIo }, '../core/Audio': AudioMod, 'libcicada_native.so': { default: native }
+      });
+      const recorder = new MeetingRecorder();
+      let failures = 0;
+      recorder.onFailure = () => failures++;
+      assert.ok(recorder.start('/session/system.wav', '/session/system.m4a'));
+      recorder.write(new Int16Array(1632));
+      assert.ok(await recorder.stop());
+      assert.equal(failures, mode === 'write' ? 1 : 0);
+      const suffix = mode === 'ok' ? 'm4a' : mode === 'unavailable' ? 'wav' : 'aac';
+      assert.deepEqual([...files.keys()], ['/session', '/session/system.' + suffix]);
+      assert.equal(await recorder.stop(), false);
+    }
+  });
+
+  await test('Ling uses ADTS and falls back to WAV on null, errors and other providers', async () => {
+    const ling = { config: { isLing: true } };
+    const engine = new ListenMod.ListenEngine(ling, {}, {}, {}, new SettingsMod.AppSettings());
+    const pcm = new Int16Array(500);
+    const aac = new AudioMod.Clip(Uint8Array.of(255, 241, 96, 64, 1, 31, 252, 0), 'audio/aac');
+    engine.encoder = async () => aac;
+    assert.equal(await engine.encodeClip(pcm), aac);
+    ling.config.isLing = false;
+    assert.equal((await engine.encodeClip(pcm)).type, 'audio/wav');
+    ling.config.isLing = true;
+    engine.encoder = async () => null;
+    assert.equal((await engine.encodeClip(pcm)).type, 'audio/wav');
+    engine.encoder = async () => { throw new Error('busy'); };
+    assert.equal((await engine.encodeClip(pcm)).type, 'audio/wav');
+  });
+
+  await test('Mic segments preserve Android sample PCM across reused and uneven buffers', () => {
+    const pcm = AudioMod.Wav.read(fs.readFileSync(path.join(repoRoot, 'android/app/src/main/assets/sample.wav')));
+    for (const width of [127, 320, 480, 1024, 4096]) {
+      const seg = new SegMod.Segmenter(new SegMod.VoiceGate());
+      const parts = [];
+      seg.onSegment = part => parts.push(part);
+      const buf = new Int16Array(width);
+      for (let i = 0; i < pcm.length; i += width) {
+        const view = pcm.subarray(i, i + width);
+        buf.set(view);
+        seg.feed(buf.subarray(0, view.length));
+        buf.fill(-32768);
+      }
+      seg.flush();
+      assert.deepEqual(parts.map(p => [p.start, p.samples.length]), [[0.09, 108960], [6.9, 25920]]);
+      const hash = createHash('sha256');
+      for (const part of parts) hash.update(part.samples);
+      assert.equal(hash.digest('hex'), '4d4b96e833147fd2bf0e6e60033f0e4fafa00adbc5d0ec6268825c70f6b46d69');
+    }
+  });
+
+  async function voiceSession(hear, embed) {
+    const store = new StoreMod.SessionStore(new StoreMod.MemoryStorageBackend(), false);
+    const settings = new SettingsMod.AppSettings();
+    settings.speakerVoices = true;
+    const engine = new ListenMod.ListenEngine({ config: { isLing: false } }, { hear }, store,
+      { begin() {}, async finish() {} }, settings);
+    engine.speakers = { available: true, reset() {}, embed, label: v => v[0] };
+    await engine.start(new AudioMod.SilentAudioSource(), 'mic');
+    engine.deferVoiceprints = true;
+    const lines = [];
+    engine.recordLine = async (seg, heard, voice) => lines.push([seg.index, voice]);
+    const send = i => engine.sendSegment(new SegMod.Segment(i, i * 2, new Int16Array(16000).fill(i)));
+    const drain = () => Promise.all([...engine.inFlightPromises]);
+    return { engine, lines, send, drain };
+  }
+
+  const words = text => new TransMod.Heard('en', text, null);
+  await test('Background skips unusable transcripts and foreground starts voiceprints immediately', async () => {
+    const results = [null, words('A!'), words('Hello'), null];
+    const calls = [];
+    const { engine, send, drain, lines } = await voiceSession(async () => results.shift(), async pcm => {
+      calls.push(pcm[0]);
+      return Float32Array.of(pcm[0]);
+    });
+    send(1); send(2); send(3);
+    assert.deepEqual(calls, []);
+    await drain();
+    assert.deepEqual(calls, [3]);
+    assert.deepEqual(lines, [[2, null], [3, 3]]);
+    engine.deferVoiceprints = false;
+    send(4);
+    assert.deepEqual(calls, [3, 4]);
+    await drain();
+  });
+
+  await test('Slow voiceprints cannot reorder captions or label a restarted session', async () => {
+    let resume;
+    const { engine, send, drain, lines } = await voiceSession(async () => words('Hello'), pcm =>
+      pcm[0] === 1 ? new Promise(resolve => { resume = resolve; }) : Float32Array.of(2));
+    send(1);
+    await new Promise(resolve => setImmediate(resolve));
+    send(2);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(lines, []);
+    resume(Float32Array.of(1));
+    await drain();
+    assert.deepEqual(lines, [[1, 1], [2, 2]]);
+    await engine.stop();
+    await engine.start(new AudioMod.SilentAudioSource(), 'mic');
+    send(1);
+    await new Promise(resolve => setImmediate(resolve));
+    const old = drain();
+    engine.listening = false;
+    await engine.start(new AudioMod.SilentAudioSource(), 'mic');
+    resume(Float32Array.of(1));
+    await old;
+    assert.equal(lines.length, 2);
+  });
+
+  await test('Offline voiceprint runs once after successful replay', async () => {
+    let calls = 0;
+    let online = false;
+    const { engine, send, drain, lines } = await voiceSession(async () => {
+      if (!online) throw new AICheckMod.LingException(AICheckMod.LingErrorKind.Network);
+      return words('Hello');
+    }, async () => Float32Array.of(++calls));
+    send(1);
+    await drain();
+    assert.equal(calls, 0);
+    online = true;
+    await engine.onNetworkRecovered();
+    assert.deepEqual(lines, [[1, 1]]);
+  });
+
+  await test('Native model stays alive until both outstanding voiceprints settle', async () => {
+    const pending = [];
+    const freed = [];
+    const { NativeVoiceprints } = loadPlatform('NativeVoiceprints', { 'libcicada_native.so': { default: {
+      voiceprintLoad: () => 7, voiceprintDims: () => 256, voiceprintFree: h => freed.push(h),
+      voiceprintEmbedAsync: () => new Promise(resolve => pending.push(resolve))
+    } } });
+    const model = new NativeVoiceprints({ modelsDir: () => '.', extractRawFileIfMissing: () => 'model' });
+    const jobs = [model.embed(Int16Array.of(1)), model.embed(Int16Array.of(2))];
+    model.release();
+    assert.equal(model.available, false);
+    pending[0](null);
+    await jobs[0];
+    assert.deepEqual(freed, []);
+    pending[1](null);
+    await jobs[1];
+    model.release();
+    assert.deepEqual(freed, [7]);
+  });
+
+  await test('Audio-only sessions wait for the encoder and resolve M4A, recovered ADTS and legacy WAV', async () => {
+    const backend = new StoreMod.MemoryStorageBackend();
+    const store = new StoreMod.SessionStore(backend, false);
+    const engine = new ListenMod.ListenEngine({}, {}, store, {
+      begin() {}, async finish() {}
+    }, new SettingsMod.AppSettings());
+    const id = await engine.start(new AudioMod.SilentAudioSource(), 'mic');
+    let finish;
+    const ready = new Promise(resolve => { finish = resolve; });
+    const stopping = engine.stop(null, ready);
+    await Promise.resolve();
+    assert.ok(store.get(id));
+    assert.equal(store.get(id).endedAtMs, null);
+    const aac = store.folderPath(id) + '/system.aac';
+    backend.writeAtomic(aac, 'adts');
+    assert.equal(store.existingAudioPath(id), aac);
+    backend.writeAtomic(store.audioM4aPath(id), 'm4a');
+    finish(true);
+    await stopping;
+    assert.equal(store.get(id).hasAudio, true);
+    assert.equal(store.existingAudioPath(id), store.audioM4aPath(id));
+    backend.writeAtomic(store.audioWavPath('old'), 'wav');
+    assert.equal(store.existingAudioPath('old'), store.audioWavPath('old'));
+  });
+
+  await test('WAV stop flushes buffered tail and repairs header after short PCM writes', () => {
+    const data = Buffer.alloc(44 + 66000);
+    let closed = false;
+    const fileIo = {
+      OpenMode: {}, openSync: () => ({ fd: 1 }),
+      writeSync(fd, raw, { offset = 0 } = {}) {
+        return Buffer.from(raw).copy(data, offset, 0, Math.min(8192, raw.byteLength));
+      },
+      fsyncSync() {}, closeSync() { closed = true; }
+    };
+    const { StreamingWavRecorder } = loadPlatform('BackgroundRecorder', {
+      '@kit.CoreFileKit': { fileIo }, '../core/Audio': AudioMod
+    });
+    const recorder = new StreamingWavRecorder();
+    assert.equal(recorder.start('system.wav'), true);
+    const samples = Int16Array.from({ length: 33000 }, (_, i) => i - 16500);
+    for (let i = 0; i < samples.length; i += 320) recorder.write(samples.subarray(i, i + 320));
+    assert.equal(recorder.stop(), true);
+    assert.equal(closed, true);
+    assert.equal(data.readUInt32LE(4), samples.byteLength + 36);
+    assert.equal(data.readUInt32LE(40), samples.byteLength);
+    assert.deepEqual(data.subarray(44), Buffer.from(samples.buffer));
+  });
+
+  await test('Background recording: refusal, matching cancellation, cleanup and API 12 fallback', async () => {
+    let listener;
+    let refused = true;
+    const deviceInfo = { sdkApiVersion: 15 };
+    const backgroundTaskManager = {
+      async startBackgroundRunning(ctx, modes) {
+        assert.deepEqual(modes, ['audioRecording']);
+        if (refused) throw new Error('denied');
+        return { continuousTaskId: 42 };
+      },
+      on(type, callback) { assert.equal(type, 'continuousTaskCancel'); listener = callback; },
+      off(type, callback) { assert.equal(callback, listener); listener = undefined; },
+      async stopBackgroundRunning() {}
+    };
+    const { BackgroundKeepAlive } = loadPlatform('BackgroundRecorder', {
+      '@kit.BasicServicesKit': { deviceInfo },
+      '@kit.BackgroundTasksKit': { backgroundTaskManager },
+      '@kit.AbilityKit': { wantAgent: { OperationType: {}, WantAgentFlags: {}, getWantAgent: async () => ({}) } }
+    });
+    const task = new BackgroundKeepAlive({ abilityInfo: {} });
+    let canceled = 0;
+    task.onCanceled = () => canceled++;
+    assert.equal(await task.start(), false);
+    refused = false;
+    assert.equal(await task.start(), true);
+    listener({ id: 41 });
+    assert.equal(task.isActive, true);
+    listener({ id: 42 });
+    assert.equal(task.isActive, false);
+    assert.equal(canceled, 1);
+    assert.equal(listener, undefined);
+    await task.start();
+    await task.stop();
+    assert.equal(listener, undefined);
+    deviceInfo.sdkApiVersion = 12;
+    assert.equal(await task.start(), true);
+    assert.equal(listener, undefined);
+    await task.stop();
+  });
+
+  await test('Microphone: resume only after pause, end on permanent interruption or resume failure', async () => {
+    const callbacks = {};
+    let starts = 0;
+    let fail = false;
+    const cap = {
+      on(type, cb) { callbacks[type] = cb; }, off(type) { delete callbacks[type]; },
+      async start() { starts++; if (fail) throw new Error('busy'); },
+      async stop() {}, async release() {}, getOverflowCountSync() { return 1; }
+    };
+    const audio = {
+      SourceType: {}, AudioSamplingRate: {}, AudioChannel: {}, AudioSampleFormat: {}, AudioEncodingType: {},
+      AudioState: { STATE_RUNNING: 2 }, createAudioCapturer: async () => cap,
+      InterruptHint: { INTERRUPT_HINT_STOP: 3, INTERRUPT_HINT_PAUSE: 2, INTERRUPT_HINT_RESUME: 1 }
+    };
+    const { MicAudioCapture } = loadPlatform('MicAudioCapture', { '@kit.AudioKit': { audio } });
+    const mic = new MicAudioCapture();
+    const ended = [];
+    mic.onEnded = reason => ended.push(reason);
+    const hint = hintType => callbacks.audioInterrupt({ hintType });
+    await mic.start();
+    hint(1);
+    assert.equal(starts, 1);
+    hint(2);
+    assert.equal(mic.silenced, true);
+    hint(1);
+    hint(1);
+    await Promise.resolve();
+    assert.equal(mic.silenced, false);
+    hint(3);
+    hint(1);
+    assert.equal(starts, 2);
+    assert.deepEqual(ended, ['focus_stop']);
+    await mic.stop();
+    await mic.start();
+    fail = true;
+    hint(2);
+    hint(1);
+    await Promise.resolve();
+    assert.deepEqual(ended, ['focus_stop', 'resume_failed']);
+    await mic.stop();
+  });
 
   await test('JsonCodec: sorted keys, slash escaping, null omission, Mac formatting', () => {
     const m = new Map([
@@ -487,6 +806,8 @@ try {
       const raw = path.join(ohosDir, 'entry/src/main/resources/rawfile/lproj', rel);
       return fs.existsSync(raw) ? fs.readFileSync(raw, 'utf8') : null;
     });
+    assert.equal(StringsMod.Strings.L('后台录音不可用，请保持应用在前台'), 'Background recording unavailable. Keep the app open.');
+    assert.equal(StringsMod.Strings.L('麦克风采集已中断，请手动重新开始'), 'Microphone interrupted. Start listening again.');
     assert.equal(StringsMod.Strings.L('服务商'), 'Provider');
     assert.equal(StringsMod.Strings.L('测试连接'), 'Test Connection');
     assert.equal(StringsMod.Strings.L('连通性诊断'), 'Connection Diagnostics');

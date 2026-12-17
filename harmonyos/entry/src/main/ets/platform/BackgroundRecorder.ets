@@ -1,12 +1,5 @@
-/*
- * Long-session background audio recording manager:
- * 1. Acquires HarmonyOS Continuous Task (BackgroundMode.AUDIO_RECORDING) via @kit.BackgroundTasksKit
- *    for 90-120 min uninterrupted lecture recording (without creating a playback AVSession).
- * 2. Streams 16 kHz mono Int16 PCM to disk (<session>/system.wav) using a 64 KB write buffer (~2s)
- *    so the real-time readData audio thread is not stalled by per-20ms disk syscalls, with periodic
- *    44-byte RIFF header checkpoints every 10s so audio survives sudden kills.
- */
-
+import native from 'libcicada_native.so';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { common, wantAgent } from '@kit.AbilityKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { fileIo } from '@kit.CoreFileKit';
@@ -138,20 +131,155 @@ export class StreamingWavRecorder {
   }
 }
 
+export class MeetingRecorder {
+  private wav: StreamingWavRecorder | null = null;
+  private handle: Object | null = null;
+  private rawPath: string = '';
+  private finalPath: string = '';
+  private failed: boolean = false;
+  private received: boolean = false;
+  onFailure: (() => void) | null = null;
+
+  private fail(): void {
+    if (this.failed) return;
+    this.failed = true;
+    Log.d('recorder: AAC capture incomplete');
+    if (this.onFailure !== null) this.onFailure();
+  }
+
+  start(wavPath: string, m4aPath: string): boolean {
+    if (this.handle !== null || this.wav !== null) return false;
+    this.failed = false;
+    this.received = false;
+    this.finalPath = m4aPath;
+    this.rawPath = m4aPath.slice(0, -4) + '.aac';
+    let raw: fileIo.File | null = null;
+    try {
+      const dir = wavPath.substring(0, wavPath.lastIndexOf('/'));
+      if (!fileIo.accessSync(dir)) fileIo.mkdirSync(dir, true);
+      if (fileIo.accessSync(this.rawPath) || fileIo.accessSync(m4aPath) || fileIo.accessSync(wavPath)) return false;
+      raw = fileIo.openSync(this.rawPath, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
+      this.handle = native.openAac(raw.fd);
+    } catch (_e) {
+      this.handle = null;
+    } finally {
+      if (raw !== null) {
+        try { fileIo.closeSync(raw); } catch (_e) {}
+      }
+    }
+    if (this.handle !== null) return true;
+    if (raw !== null) {
+      try { fileIo.unlinkSync(this.rawPath); } catch (_e) {}
+    }
+    Log.d('recorder: AAC unavailable, using WAV');
+    const wav = new StreamingWavRecorder();
+    if (!wav.start(wavPath)) return false;
+    this.wav = wav;
+    return true;
+  }
+
+  write(pcm: Int16Array): void {
+    if (pcm.length === 0 || this.failed) return;
+    this.received = true;
+    if (this.wav !== null) {
+      this.wav.write(pcm);
+    } else if (this.handle !== null) {
+      try {
+        if (!native.writeAac(this.handle, pcm)) this.fail();
+      } catch (_e) {
+        this.fail();
+      }
+    }
+  }
+
+  async stop(): Promise<boolean> {
+    if (this.wav !== null) {
+      const wav = this.wav;
+      this.wav = null;
+      return wav.stop();
+    }
+    const handle = this.handle;
+    if (handle === null) return false;
+    this.handle = null;
+    const tmp = this.finalPath + '.partial';
+    let file: fileIo.File | null = null;
+    let status = 0;
+    try {
+      file = fileIo.openSync(tmp, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+    } catch (_e) {}
+    try {
+      status = await native.finishAac(handle, file === null ? -1 : file.fd);
+    } catch (_e) {
+      this.fail();
+    } finally {
+      if (file !== null) {
+        try { fileIo.closeSync(file); } catch (_e) {}
+      }
+    }
+    if (status === 2) {
+      try {
+        if (fileIo.statSync(tmp).size > 44) {
+          fileIo.renameSync(tmp, this.finalPath);
+          try { fileIo.unlinkSync(this.rawPath); } catch (_e) {}
+          Log.d('recorder: saved M4A');
+          return true;
+        }
+      } catch (_e) {}
+    }
+    if (file !== null) {
+      try { fileIo.unlinkSync(tmp); } catch (_e) {}
+    }
+    try {
+      if (fileIo.statSync(this.rawPath).size > 7) {
+        if (status === 0) this.fail();
+        Log.d('recorder: retained ADTS');
+        return true;
+      }
+      fileIo.unlinkSync(this.rawPath);
+    } catch (_e) {}
+    if (this.received) this.fail();
+    return false;
+  }
+}
+
 export class BackgroundKeepAlive {
   private readonly context: common.UIAbilityContext;
   private running: boolean = false;
+  private taskId: number | undefined = undefined;
+  private subscribed: boolean = false;
+  onCanceled: (() => void) | null = null;
+
+  private readonly canceled = (info: backgroundTaskManager.ContinuousTaskCancelInfo): void => {
+    if (deviceInfo.sdkApiVersion >= 15) {
+      if (!this.running || this.taskId === undefined || info.id !== this.taskId) return;
+      this.running = false;
+      this.unsubscribe();
+      if (this.onCanceled !== null) this.onCanceled();
+    }
+  };
+
+  private unsubscribe(): void {
+    this.taskId = undefined;
+    if (this.subscribed && deviceInfo.sdkApiVersion >= 15) {
+      try {
+        backgroundTaskManager.off('continuousTaskCancel', this.canceled);
+        this.subscribed = false;
+      } catch (_e) {
+        Log.d('bg: unsubscribe failed');
+      }
+    }
+  }
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
   }
 
   get isActive(): boolean {
-    return this.running;
+    return this.running && (deviceInfo.sdkApiVersion < 15 || (this.subscribed && this.taskId !== undefined));
   }
 
   async start(): Promise<boolean> {
-    if (this.running) return true;
+    if (this.running) return this.isActive;
     try {
       const wantAgentInfo: wantAgent.WantAgentInfo = {
         wants: [
@@ -165,20 +293,24 @@ export class BackgroundKeepAlive {
         actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
       };
       const agent = await wantAgent.getWantAgent(wantAgentInfo);
-      await backgroundTaskManager.startBackgroundRunning(
-        this.context,
-        backgroundTaskManager.BackgroundMode.AUDIO_RECORDING,
-        agent
-      );
+      const task = await backgroundTaskManager.startBackgroundRunning(this.context, ['audioRecording'], agent);
       this.running = true;
+      if (deviceInfo.sdkApiVersion >= 15) {
+        this.taskId = task.continuousTaskId;
+        if (!this.subscribed) {
+          backgroundTaskManager.on('continuousTaskCancel', this.canceled);
+          this.subscribed = true;
+        }
+      }
       Log.d('bg: started AUDIO_RECORDING continuous task');
     } catch (err) {
       Log.d(`bg: startBackgroundRunning failed ${err instanceof Error ? err.message : 'err'}`);
     }
-    return this.running;
+    return this.isActive;
   }
 
   async stop(): Promise<void> {
+    this.unsubscribe();
     if (this.running) {
       this.running = false;
       try {

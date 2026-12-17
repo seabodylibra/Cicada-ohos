@@ -7,7 +7,7 @@ import { LingErrorKind, LingException } from './AICheck';
 import { AudioSource, Clip, SAMPLE_RATE, Wav } from './Audio';
 import { LingClient } from './LingClient';
 import { LiveFixes } from './LiveFixes';
-import { TranscriptLine } from './Models';
+import { Session, TranscriptLine } from './Models';
 import { NotesEngine } from './NotesEngine';
 import { PressSpeech, Segment, Segmenter, VoiceGate } from './Segmenter';
 import { SessionStore } from './SessionStore';
@@ -27,13 +27,15 @@ export class ProblemInfo {
   }
 }
 
+type VoiceTask = () => Promise<Float32Array | null>;
+
 class QueuedOfflineSegment {
   readonly segment: Segment;
   readonly sessionId: string;
-  readonly voice: number | null;
+  readonly voice: VoiceTask | null;
   attempts: number = 0;
 
-  constructor(segment: Segment, sessionId: string, voice: number | null) {
+  constructor(segment: Segment, sessionId: string, voice: VoiceTask | null) {
     this.segment = segment;
     this.sessionId = sessionId;
     this.voice = voice;
@@ -54,7 +56,7 @@ export class ListenEngine {
   private segmenter: Segmenter | null = null;
   private done: Map<number, Heard | null> = new Map<number, Heard | null>();
   private segments: Map<number, Segment> = new Map<number, Segment>();
-  private voicePromises: Map<number, Promise<Float32Array | null>> = new Map<number, Promise<Float32Array | null>>();
+  private voiceTasks: Map<number, VoiceTask> = new Map<number, VoiceTask>();
   private inFlightPromises: Set<Promise<void>> = new Set<Promise<void>>();
   private offlineQueue: QueuedOfflineSegment[] = [];
   private flushingOffline: boolean = false;
@@ -67,6 +69,9 @@ export class ListenEngine {
   private candidate: string | null = null;
   private candidateVotes: number = 0;
   private serverErrors: number = 0;
+  deferVoiceprints: boolean = false;
+  private generation: number = 0;
+  private delivery: Promise<void> = Promise.resolve();
   private voicesWaiting: number = 0;
   private listeners: (() => void)[] = [];
 
@@ -80,7 +85,7 @@ export class ListenEngine {
   onWords: (() => void) | null = null;
   onSaid: ((text: string, lang: string) => void) | null = null;
   tap: ((pcm: Int16Array) => void) | null = null;
-  encoder: ((pcm: Int16Array) => Clip | null) | null = null;
+  encoder: ((pcm: Int16Array) => Promise<Clip | null>) | null = null;
 
   listening: boolean = false;
   sessionId: string | null = null;
@@ -168,11 +173,13 @@ export class ListenEngine {
     const session = existingSessionId !== null
       ? (this.store.get(existingSessionId) ?? this.store.begin())
       : this.store.begin();
+    this.generation++;
+    this.delivery = Promise.resolve();
     this.sessionId = session.id;
     this.sourceKind = kind;
     this.done.clear();
     this.segments.clear();
-    this.voicePromises.clear();
+    this.voiceTasks.clear();
     this.inFlightPromises.clear();
     this.offlineQueue = [];
     this.nextToDeliver = 1;
@@ -245,12 +252,12 @@ export class ListenEngine {
       const feedBuf = (this.holding || this.muted) ? new Int16Array(pcm.length) : pcm;
       this.segmenter.feed(feedBuf);
     }
-    this.level = Wav.rms(pcm);
+    this.level = this.holding || this.muted || this.segmenter === null ? Wav.rms(pcm) : this.segmenter.level;
     this.peak = Math.max(this.peak * 0.995, this.level);
     this.heardSeconds += pcm.length / SAMPLE_RATE;
   }
 
-  async stop(endedAtMs: number | null = null): Promise<void> {
+  async stop(endedAtMs: number | null = null, savedAudio: Promise<boolean> | null = null): Promise<void> {
     if (!this.listening) return;
     const id = this.sessionId;
     this.listening = false;
@@ -273,6 +280,11 @@ export class ListenEngine {
       ]);
     }
     if (id !== null) {
+      if (savedAudio !== null && await savedAudio) {
+        this.store.update(id, (session: Session) => {
+          session.hasAudio = true;
+        });
+      }
       this.store.end(id, endedAtMs);
       Log.d(`listen: stopped ${id}, ${this.lineCount} lines`);
     }
@@ -323,22 +335,27 @@ export class ListenEngine {
   async onNetworkRecovered(): Promise<void> {
     if (this.flushingOffline || this.offlineQueue.length === 0) return;
     this.flushingOffline = true;
+    const generation = this.generation;
     Log.d(`listen: network recovered, replaying ${this.offlineQueue.length} offline segments`);
     try {
       while (this.offlineQueue.length > 0) {
         const item = this.offlineQueue[0];
         const target = this.settings.targetFor(this.hint);
         try {
-          const clip = this.encodeClip(item.segment.samples);
+          const clip = await this.encodeClip(item.segment.samples);
           const heard = await this.translator.hear(clip, target, this.hint, item.segment.seconds);
+          if (generation !== this.generation) return;
           this.offlineQueue.shift();
           this.problem = null;
           this.problemKind = null;
           if (heard !== null) {
-            await this.recordLine(item.segment, heard, item.voice, item.sessionId);
+            const voice = await this.resolveVoice(item.voice, item.segment, heard, generation);
+            if (generation !== this.generation) return;
+            await this.recordLine(item.segment, heard, voice, item.sessionId);
           }
           this.changed();
         } catch (err) {
+          if (generation !== this.generation) return;
           item.attempts++;
           if (err instanceof LingException && (err.kind === LingErrorKind.Network || err.kind === LingErrorKind.Timeout)) {
             break;
@@ -390,7 +407,7 @@ export class ListenEngine {
     const their = this.theirLanguage;
     const me = this.target;
     try {
-      const heard = await this.translator.hear(this.encodeClip(pcm), their, me, pcm.length / SAMPLE_RATE);
+      const heard = await this.translator.hear(await this.encodeClip(pcm), their, me, pcm.length / SAMPLE_RATE);
       if (heard === null) {
         this.sayProblem = Strings.L('没听清，再说一次');
         return;
@@ -441,10 +458,10 @@ export class ListenEngine {
     }
   }
 
-  private encodeClip(pcm: Int16Array): Clip {
+  private async encodeClip(pcm: Int16Array): Promise<Clip> {
     if (this.ling.config.isLing && this.encoder !== null) {
       try {
-        const encoded = this.encoder(pcm);
+        const encoded = await this.encoder(pcm);
         if (encoded !== null && encoded.bytes.length > 0) return encoded;
       } catch (_e) {
         Log.d('listen: custom encoder failed, falling back to WAV');
@@ -453,20 +470,28 @@ export class ListenEngine {
     return Clip.wav(pcm);
   }
 
+  private async embedVoice(seg: Segment): Promise<Float32Array | null> {
+    if (!this.voicesOn || this.speakers === null || this.voicesWaiting >= 2) return null;
+    this.voicesWaiting++;
+    try {
+      return await this.speakers.embed(seg.samples);
+    } catch (_e) {
+      return null;
+    } finally {
+      this.voicesWaiting--;
+    }
+  }
+
   private sendSegment(seg: Segment): void {
     const activeSessionId = this.sessionId;
     if (activeSessionId === null) return;
-
-    if (this.voicesOn && this.speakers !== null) {
-      if (this.voicesWaiting >= 2) {
-        Log.d(`speakers: voiceprints behind, segment ${seg.index} unlabelled`);
+    const generation = this.generation;
+    if (this.voicesOn) {
+      if (this.deferVoiceprints) {
+        this.voiceTasks.set(seg.index, () => this.embedVoice(seg));
       } else {
-        this.voicesWaiting++;
-        const sp = this.speakers;
-        const vp = sp.embed(seg.samples).catch(() => null).finally(() => {
-          this.voicesWaiting = Math.max(0, this.voicesWaiting - 1);
-        });
-        this.voicePromises.set(seg.index, vp);
+        const pending = this.embedVoice(seg);
+        this.voiceTasks.set(seg.index, () => pending);
       }
     }
 
@@ -476,11 +501,12 @@ export class ListenEngine {
 
     const p: Promise<void> = (async (): Promise<void> => {
       let heard: Heard | null = null;
-      let queuedOffline = false;
       try {
-        const clip = this.encodeClip(seg.samples);
+        const clip = await this.encodeClip(seg.samples);
+        if (generation !== this.generation) return;
         const asked = this.settings.targetFor(langHint);
         const rawHeard = await this.translator.hear(clip, asked, langHint, seg.seconds);
+        if (generation !== this.generation) return;
         if (rawHeard !== null) {
           heard = this.settings.targetFor(rawHeard.lang) === asked ? rawHeard : rawHeard.withoutTranslation();
         }
@@ -488,6 +514,7 @@ export class ListenEngine {
         this.problem = null;
         this.problemKind = null;
       } catch (err) {
+        if (generation !== this.generation) return;
         if (err instanceof LingException) {
           const isServer = ListenEngine.serverError(err);
           this.serverErrors = isServer ? this.serverErrors + 1 : 0;
@@ -500,43 +527,36 @@ export class ListenEngine {
             if (this.offlineQueue.length >= ListenEngine.MAX_OFFLINE_QUEUE) {
               this.offlineQueue.shift();
             }
-            const vp = this.voicePromises.get(seg.index) ?? null;
-            let voiceId: number | null = null;
-            if (vp !== null && this.speakers !== null) {
-              const vec = await vp;
-              voiceId = this.speakers.label(vec, seg.seconds);
-            }
-            this.offlineQueue.push(new QueuedOfflineSegment(seg, activeSessionId, voiceId));
-            queuedOffline = true;
+            const vp = this.voiceTasks.get(seg.index) ?? null;
+            this.offlineQueue.push(new QueuedOfflineSegment(seg, activeSessionId, vp));
           }
           Log.d(`listen: segment ${seg.index} failed ${err.message}`);
         }
       }
-      if (!queuedOffline) {
-        this.done.set(seg.index, heard);
-      } else {
-        this.done.set(seg.index, null);
-      }
-      await this.deliverReady();
+      this.done.set(seg.index, heard);
+      const delivery = this.delivery.then(() => this.deliverReady(generation));
+      this.delivery = delivery.catch(() => {});
+      await delivery;
     })().finally(() => {
       this.inFlightPromises.delete(p);
     });
     this.inFlightPromises.add(p);
   }
 
-  private async deliverReady(): Promise<void> {
+  private async deliverReady(generation: number): Promise<void> {
     let deliveredAny = false;
-    while (this.done.has(this.nextToDeliver)) {
+    while (generation === this.generation && this.done.has(this.nextToDeliver)) {
       const idx = this.nextToDeliver;
       const heard = this.done.get(idx) ?? null;
       const seg = this.segments.get(idx);
       this.done.delete(idx);
       this.segments.delete(idx);
       this.nextToDeliver++;
-      const vp = this.voicePromises.get(idx) ?? null;
-      this.voicePromises.delete(idx);
+      const vp = this.voiceTasks.get(idx) ?? null;
+      this.voiceTasks.delete(idx);
       if (seg !== undefined && heard !== null) {
-        const voice = await this.resolveVoice(vp, seg, heard);
+        const voice = await this.resolveVoice(vp, seg, heard, generation);
+        if (generation !== this.generation) return;
         await this.recordLine(seg, heard, voice);
         deliveredAny = true;
       }
@@ -546,8 +566,8 @@ export class ListenEngine {
     }
   }
 
-  private async resolveVoice(vp: Promise<Float32Array | null> | null, seg: Segment, heard: Heard): Promise<number | null> {
-    if (vp === null || this.speakers === null) return null;
+  private async resolveVoice(vp: VoiceTask | null, seg: Segment, heard: Heard, generation: number): Promise<number | null> {
+    if (vp === null || !this.voicesOn || this.speakers === null) return null;
     let letterCount = 0;
     for (let i = 0; i < heard.original.length; i++) {
       const cp = heard.original.codePointAt(i);
@@ -555,7 +575,8 @@ export class ListenEngine {
       if (cp !== undefined && cp > 0xffff) i++;
     }
     if (letterCount < 2) return null;
-    const vec = await vp;
+    const vec = await vp();
+    if (vec === null || generation !== this.generation || !this.voicesOn) return null;
     return this.speakers.label(vec, seg.seconds);
   }
 

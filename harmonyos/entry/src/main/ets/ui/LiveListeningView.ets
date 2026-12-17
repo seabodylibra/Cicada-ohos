@@ -321,6 +321,16 @@ export struct LiveListeningView {
             .width('100%')
         }
 
+        if (this.app().listen.listening && !this.app().importStatus.active && !this.app().keepAlive.isActive) {
+          Text(this.L('后台录音不可用，请保持应用在前台'))
+            .fontSize(13)
+            .fontColor(this.p().warn)
+            .backgroundColor(this.p().warnPale)
+            .padding(10)
+            .borderRadius(12)
+            .width('100%')
+        }
+
         if (this.app().micSilenced) {
           Text(this.L('麦克风当前被通话或其他应用占用，空闲后将自动恢复采集'))
             .fontSize(13)

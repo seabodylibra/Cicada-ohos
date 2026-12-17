@@ -240,7 +240,7 @@ export class FolderExportService {
     let input: fileIo.File | null = null;
     let output: fileIo.File | null = null;
     try {
-      const ext = path.endsWith('.m4a') ? 'm4a' : 'wav';
+      const ext = path.endsWith('.m4a') ? 'm4a' : (path.endsWith('.aac') ? 'aac' : 'wav');
       const opts = new picker.DocumentSaveOptions();
       opts.newFileNames = [TranscriptExport.fileName(s, ext)];
       opts.fileSuffixChoices = ['.' + ext];
