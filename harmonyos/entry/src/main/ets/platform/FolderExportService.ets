@@ -234,6 +234,37 @@ export class FolderExportService {
     return count;
   }
 
+  async saveAudio(s: Session): Promise<boolean> {
+    const path = this.store.existingAudioPath(s.id);
+    if (path === null) return false;
+    let input: fileIo.File | null = null;
+    let output: fileIo.File | null = null;
+    try {
+      const ext = path.endsWith('.m4a') ? 'm4a' : 'wav';
+      const opts = new picker.DocumentSaveOptions();
+      opts.newFileNames = [TranscriptExport.fileName(s, ext)];
+      opts.fileSuffixChoices = ['.' + ext];
+      const dialog = new picker.DocumentViewPicker(this.context);
+      const targets = await dialog.save(opts);
+      if (targets.length === 0) return false;
+      input = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
+      const size = fileIo.statSync(input.fd).size;
+      if (size <= 44) return false;
+      output = fileIo.openSync(targets[0], fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+      await fileIo.copyFile(input.fd, output.fd);
+      return fileIo.statSync(output.fd).size === size;
+    } catch (_e) {
+      return false;
+    } finally {
+      if (output !== null) {
+        try { fileIo.closeSync(output); } catch (_e) {}
+      }
+      if (input !== null) {
+        try { fileIo.closeSync(input); } catch (_e) {}
+      }
+    }
+  }
+
   async saveSingleFile(s: Session, format: string): Promise<boolean> {
     try {
       const docPicker = new picker.DocumentViewPicker(this.context);

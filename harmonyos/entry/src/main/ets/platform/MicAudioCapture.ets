@@ -1,7 +1,7 @@
 /*
  * High-quality 16 kHz mono Int16 microphone audio capture using @kit.AudioKit AudioCapturer.
  * Uses SOURCE_TYPE_MIC as primary source (avoids device-specific VOICE_RECOGNITION DSP failures),
- * with automatic 48 kHz -> 16 kHz resampling fallback, interruption handling, and RMS diagnostics.
+ * with automatic 48 kHz -> 16 kHz resampling fallback, interruption handling, and source diagnostics.
  */
 
 import { audio } from '@kit.AudioKit';
@@ -24,9 +24,7 @@ export class MicAudioCapture implements AudioSource {
   private capturer: audio.AudioCapturer | null = null;
   private running: boolean = false;
   private activeRateHz: number = SAMPLE_RATE;
-  private chunkCount: number = 0;
-  private peakAbs: number = 0;
-  private lastDiagMs: number = 0;
+
   silenced: boolean = false;
 
   async start(): Promise<void> {
@@ -89,9 +87,6 @@ export class MicAudioCapture implements AudioSource {
     this.activeRateHz = profile.rateHz;
     this.running = true;
     this.silenced = false;
-    this.chunkCount = 0;
-    this.peakAbs = 0;
-    this.lastDiagMs = Date.now();
 
     cap.on('stateChange', (state: audio.AudioState) => {
       Log.d(`mic: state=${state}`);
@@ -105,17 +100,6 @@ export class MicAudioCapture implements AudioSource {
       const pcm = this.activeRateHz === SAMPLE_RATE ? raw : this.downsampleTo16k(raw, this.activeRateHz);
       if (pcm.length === 0) return;
 
-      this.chunkCount++;
-      for (let k = 0; k < pcm.length; k++) {
-        const a = pcm[k] < 0 ? -pcm[k] : pcm[k];
-        if (a > this.peakAbs) this.peakAbs = a;
-      }
-      const now = Date.now();
-      if (now - this.lastDiagMs >= 3000) {
-        Log.d(`mic: ${profile.label} chunks=${this.chunkCount} samples=${pcm.length} peak=${this.peakAbs}`);
-        this.peakAbs = 0;
-        this.lastDiagMs = now;
-      }
       this.onSamples(pcm);
     });
 

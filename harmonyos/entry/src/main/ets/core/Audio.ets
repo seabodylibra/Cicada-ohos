@@ -57,10 +57,7 @@ export class Wav {
     const dataBytes = pcm.length * 2;
     const out = new Uint8Array(44 + dataBytes);
     out.set(Wav.header(dataBytes, rate, 1), 0);
-    const view = new DataView(out.buffer, out.byteOffset + 44, dataBytes);
-    for (let i = 0; i < pcm.length; i++) {
-      view.setInt16(i * 2, pcm[i], true);
-    }
+    new Int16Array(out.buffer, 44, pcm.length).set(pcm);
     return out;
   }
 

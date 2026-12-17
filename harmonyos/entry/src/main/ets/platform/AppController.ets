@@ -32,7 +32,8 @@ import { SessionStore } from '../core/SessionStore';
 import { AppSettings } from '../core/Settings';
 import { SpeakerLabels, SpeakerNamer, SpeakerTagger } from '../core/Speakers';
 import { Strings } from '../core/Strings';
-import { Log } from '../core/Support';
+import { Base64Codec, Log } from '../core/Support';
+import { util } from '@kit.ArkTS';
 import { Translator } from '../core/Translator';
 import { Vocabulary } from '../core/Vocabulary';
 import { VoiceCatalog } from '../core/Voices';
@@ -174,6 +175,8 @@ export class AppController {
 
   private constructor(context: common.UIAbilityContext) {
     this.context = context;
+    const base64 = new util.Base64Helper();
+    Base64Codec.platformEncode = (bytes: Uint8Array): string => base64.encodeToStringSync(bytes);
     Log.sink = (line: string): void => {
       try {
         hilog.info(0x3200, 'Cicada', '%{public}s', line);
@@ -461,11 +464,26 @@ export class AppController {
     this.notifyUi();
   }
 
+  private foreground: boolean = true;
+
+  setForeground(active: boolean): void {
+    this.foreground = active;
+    this.updateClock();
+    if (active) this.notifyUi();
+  }
+
+  private updateClock(): void {
+    if (this.liveClockTimer !== null) {
+      clearInterval(this.liveClockTimer);
+      this.liveClockTimer = null;
+    }
+    if (this.foreground && this.listen.listening && this.endTickTimer !== null) {
+      this.liveClockTimer = setInterval(() => this.notifyUi(), 500) as number;
+    }
+  }
+
   private startTimers(): void {
     this.stopTimers();
-    this.liveClockTimer = setInterval(() => {
-      this.notifyUi();
-    }, 200) as number;
     this.endTickTimer = setInterval(() => {
       if (!this.listen.listening || this.endWatch === null || this.importStatus.active) return;
       const id = this.listen.sessionId;
@@ -481,6 +499,7 @@ export class AppController {
         this.notifyUi();
       }
     }, 1000) as number;
+    this.updateClock();
   }
 
   private stopTimers(): void {

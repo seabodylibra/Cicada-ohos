@@ -2,7 +2,7 @@
  * Long-session background audio recording manager:
  * 1. Acquires HarmonyOS Continuous Task (BackgroundMode.AUDIO_RECORDING) via @kit.BackgroundTasksKit
  *    for 90-120 min uninterrupted lecture recording (without creating a playback AVSession).
- * 2. Streams 16 kHz mono Int16 PCM to disk (<session>/system.wav) using a 16 KB write buffer (~0.5s)
+ * 2. Streams 16 kHz mono Int16 PCM to disk (<session>/system.wav) using a 64 KB write buffer (~2s)
  *    so the real-time readData audio thread is not stalled by per-20ms disk syscalls, with periodic
  *    44-byte RIFF header checkpoints every 10s so audio survives sudden kills.
  */
@@ -14,7 +14,7 @@ import { SAMPLE_RATE, Wav } from '../core/Audio';
 import { Log } from '../core/Support';
 
 export class StreamingWavRecorder {
-  private static readonly FLUSH_THRESHOLD = 16384;
+  private static readonly FLUSH_THRESHOLD = 65536;
 
   private file: fileIo.File | null = null;
   private path: string = '';
@@ -58,7 +58,7 @@ export class StreamingWavRecorder {
       return;
     }
     const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-    if (this.pendingLen + bytes.length > this.pending.length) {
+    if (bytes.length >= StreamingWavRecorder.FLUSH_THRESHOLD || this.pendingLen + bytes.length > this.pending.length) {
       this.flushPending();
     }
     if (bytes.length >= StreamingWavRecorder.FLUSH_THRESHOLD) {
@@ -88,9 +88,14 @@ export class StreamingWavRecorder {
   private writeRaw(bytes: Uint8Array): void {
     if (this.file === null || bytes.length === 0) return;
     try {
-      const raw = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-      const written = fileIo.writeSync(this.file.fd, raw, { offset: 44 + this.dataBytes });
-      this.dataBytes += written;
+      let pos = 0;
+      while (pos < bytes.length) {
+        const raw = bytes.buffer.slice(bytes.byteOffset + pos, bytes.byteOffset + bytes.byteLength);
+        const written = fileIo.writeSync(this.file.fd, raw, { offset: 44 + this.dataBytes });
+        if (written <= 0) throw new Error('short_write');
+        this.dataBytes += written;
+        pos += written;
+      }
     } catch (_e) {
       Log.d('recorder: write chunk failed');
     }

@@ -229,9 +229,13 @@ export class JsonCodec {
   }
 
   static quote(s: string, slashes: boolean): string {
+    let start = 0;
     const out: string[] = ['"'];
     for (let i = 0; i < s.length; i++) {
       const ch = s.charCodeAt(i);
+      if (ch >= 0x20 && ch !== 0x22 && ch !== 0x5c && (!slashes || ch !== 0x2f)) continue;
+      if (i > start) out.push(s.substring(start, i));
+      start = i + 1;
       if (ch === 0x22) {
         out.push('\\"');
       } else if (ch === 0x5c) {
@@ -251,10 +255,9 @@ export class JsonCodec {
       } else if (ch < 0x20) {
         const hex = ch.toString(16).padStart(4, '0');
         out.push('\\u' + hex);
-      } else {
-        out.push(s.charAt(i));
       }
     }
+    if (start < s.length) out.push(s.substring(start));
     out.push('"');
     return out.join('');
   }

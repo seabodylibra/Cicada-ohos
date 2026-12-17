@@ -136,7 +136,14 @@ export class Utf8Codec {
 export class Base64Codec {
   private static readonly CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
+  static platformEncode: ((bytes: Uint8Array) => string) | null = null;
+
   static encode(bytes: Uint8Array): string {
+    if (bytes.length >= 1024 && Base64Codec.platformEncode !== null) {
+      try {
+        return Base64Codec.platformEncode(bytes);
+      } catch (_e) {}
+    }
     const out: string[] = [];
     const len = bytes.length;
     for (let i = 0; i < len; i += 3) {

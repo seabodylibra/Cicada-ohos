@@ -171,6 +171,17 @@ export struct RecordDetailView {
         })
 
       if (this.app().store.existingAudioPath(this.sessionId) !== null) {
+        Button(this.L('导出原始录音'))
+          .width('100%').height(46).borderRadius(23).backgroundColor(this.p().card).fontColor(this.p().link)
+          .enabled(this.app().listen.sessionId !== this.sessionId)
+          .onClick(async () => {
+            const s = this.session();
+            this.showExportSheet = false;
+            if (s !== null) {
+              const ok = await this.app().folderExport.saveAudio(s);
+              this.flashToast(ok ? this.L('已导出原始录音') : this.L('已取消或导出失败'));
+            }
+          })
         Button(this.L('使用原始录音重新转写'))
           .width('100%').height(46).borderRadius(23).backgroundColor(this.p().card).fontColor(this.p().link)
           .onClick(async () => {
@@ -374,7 +385,7 @@ export struct RecordDetailView {
             .height(36).borderRadius(18).backgroundColor(this.p().ground).fontColor(this.p().ink).fontSize(13)
             .onClick(() => { this.showExportSheet = true; })
             .bindSheet($$this.showExportSheet, this.ExportSheet(), {
-              detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+              detents: [SheetSize.LARGE],
               dragBar: true
             })
         }

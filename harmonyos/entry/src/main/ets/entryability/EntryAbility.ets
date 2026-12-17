@@ -126,6 +126,14 @@ export default class EntryAbility extends UIAbility {
     } catch (_e) {}
   }
 
+  onForeground(): void {
+    if (AppController.hasInstance()) AppController.get().setForeground(true);
+  }
+
+  onBackground(): void {
+    if (AppController.hasInstance()) AppController.get().setForeground(false);
+  }
+
   onDestroy(): void {
     if (AppController.hasInstance()) {
       AppController.get().shutdown().catch(() => {});
