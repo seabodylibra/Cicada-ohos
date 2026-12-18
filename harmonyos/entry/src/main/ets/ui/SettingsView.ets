@@ -10,6 +10,7 @@
  * - About, Apache-2.0 License & WeSpeaker CC BY 4.0 Attribution
  */
 
+import { PrivacyChoice } from './PrivacyChoice';
 import { AICheck, CheckStep, StepStateKind } from '../core/AICheck';
 import { LingClient } from '../core/LingClient';
 import { ModelInfo, Provider, Providers } from '../core/Providers';
@@ -125,6 +126,7 @@ export struct SettingsView {
 
       /* Provider selection */
       Column({ space: 10 }) {
+        PrivacyChoice({ enabledAI: this.app().settings.onlineAI })
         Text(this.L('服务商'))
           .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.p().secondary)
         Flex({ wrap: FlexWrap.Wrap }) {
@@ -349,7 +351,7 @@ export struct SettingsView {
             .fontSize(15).fontWeight(FontWeight.Bold).fontColor(this.p().ink).layoutWeight(1)
           Button(this.checkingAi ? this.L('检查中…') : this.L('测试连接'))
             .height(36).borderRadius(18).backgroundColor(this.p().accent).fontColor('#FFFFFF').fontSize(13).fontWeight(FontWeight.Bold)
-            .enabled(!this.checkingAi)
+            .enabled(!this.checkingAi && this.app().settings.onlineAI)
             .onClick(async () => {
               const app = this.app();
               if (this.keyInput.trim().length > 0) {
@@ -585,7 +587,7 @@ export struct SettingsView {
               Row() {
                 Column({ space: 2 }) {
                   Text(this.L('保存原始会议录音')).fontSize(15).fontColor(this.p().ink)
-                  Text(this.L('流式写入 WAV，90–120 分钟课堂断电不丢音频')).fontSize(12).fontColor(this.p().secondary)
+                  Text(this.L('默认 AAC/M4A，编码器启动失败时改用 WAV。中断可能影响保存。')).fontSize(12).fontColor(this.p().secondary)
                 }.layoutWeight(1).alignItems(HorizontalAlign.Start)
                 Toggle({ type: ToggleType.Switch, isOn: this.app().settings.recordAudio })
                   .selectedColor(this.p().accent)

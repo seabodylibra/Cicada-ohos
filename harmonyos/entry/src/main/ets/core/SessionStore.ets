@@ -107,6 +107,21 @@ export class SessionStore {
     return `${this.folderPath(id)}/session.json`;
   }
 
+  private gapCache: Map<string, string> = new Map<string, string>();
+
+  gaps(id: string): string {
+    if (!this.gapCache.has(id)) {
+      this.gapCache.set(id, this.backend.readText(this.folderPath(id) + '/gaps.txt') ?? '');
+    }
+    return this.gapCache.get(id) ?? '';
+  }
+
+  saveGaps(id: string, summary: string): void {
+    if (!this.sessions.has(id)) return;
+    this.gapCache.set(id, summary);
+    this.backend.writeAtomic(this.folderPath(id) + '/gaps.txt', summary);
+  }
+
   audioWavPath(id: string): string {
     return `${this.folderPath(id)}/system.wav`;
   }
@@ -174,6 +189,7 @@ export class SessionStore {
   begin(atMs: number = Date.now()): Session {
     const d = new Date(atMs);
     const id = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+    if (this.sessions.has(id) || this.backend.exists(this.sessionFilePath(id))) return this.begin(atMs + 1000);
     const s = new Session(id, SessionStore.defaultTitle(atMs), Math.floor(atMs / 1000) * 1000);
     this.sessions.set(id, s);
     this.liveId = id;
@@ -313,6 +329,7 @@ export class SessionStore {
   }
 
   private deleteNow(id: string): void {
+    this.gapCache.delete(id);
     this.sessions.delete(id);
     this.dirty.delete(id);
     this.backend.deleteDir(this.folderPath(id));

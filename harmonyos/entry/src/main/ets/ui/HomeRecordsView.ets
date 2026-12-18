@@ -351,7 +351,7 @@ export struct HomeRecordsView {
               .width('100%')
 
               Text(this.app().settings.source === 'mic'
-                ? this.L('采集麦克风现场发言，支持课堂 90–120 分钟后台连续录音、声纹分人与按住说话面对面同传。')
+                ? this.L('支持后台录音，开启联网 AI 后可使用字幕和同传。')
                 : this.L('通过原生 OH_AVScreenCapture 采集手机播放的课程/直播声音（通话与加密音轨可能被系统屏蔽）。'))
                 .fontSize(13)
                 .lineHeight(20)
@@ -389,7 +389,7 @@ export struct HomeRecordsView {
               }
 
               /* Primary Start CTA */
-              Button(this.L('开始听'))
+              Button(this.app().useAI ? this.L('开始听') : this.L('仅录音到本机'))
                 .width('100%')
                 .height(54)
                 .borderRadius(27)
@@ -417,7 +417,7 @@ export struct HomeRecordsView {
                       if (id !== null) this.onOpenLive();
                     });
                   })
-                Button(this.L('试听示例会议'))
+                Button(this.L('查看离线示例'))
                   .layoutWeight(1)
                   .height(40)
                   .borderRadius(20)
@@ -426,7 +426,7 @@ export struct HomeRecordsView {
                   .fontSize(13)
                   .onClick(() => {
                     this.app().playBundledSample().then((id: string | null) => {
-                      if (id !== null) this.onOpenLive();
+                      if (id !== null) this.onOpenRecord(id);
                     });
                   })
               }
@@ -440,10 +440,10 @@ export struct HomeRecordsView {
           }
 
           /* AI Key / Health Banner */
-          if (!this.app().ling.hasKey || this.app().ling.blocking !== null) {
+          if (!this.app().useAI || this.app().ling.blocking !== null) {
             Row({ space: 12 }) {
               Column({ space: 3 }) {
-                Text(!this.app().ling.hasKey ? this.L('尚未配置 AI 服务 Key') : this.app().ling.blocking!)
+                Text(!this.app().useAI ? this.L('请先允许联网 AI 并配置可用的 Key') : this.app().ling.blocking!)
                   .fontSize(14)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.p().link)

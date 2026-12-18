@@ -9,6 +9,14 @@
       {
         "kind": "new",
         "platforms": [
+          "harmonyos"
+        ],
+        "title": "鸿蒙社区移植版支持免 Key 本地录音与离线示例。",
+        "text": "联网 AI 默认关闭。断网时提示待重试段数，停止后可查看缺段范围。使用原始音频重新转写会生成新记录。"
+      },
+      {
+        "kind": "new",
+        "platforms": [
           "ios"
         ],
         "title": "iPhone 和 iPad 版开始公开测试，用 TestFlight 就能装。",

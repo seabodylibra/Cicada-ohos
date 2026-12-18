@@ -83,9 +83,9 @@ struct Index {
           onFinish: () => {
             this.showOnboarding = false;
           },
-          onOpenLive: () => {
+          onOpenRecord: (id: string) => {
             this.showOnboarding = false;
-            this.inLiveView = true;
+            this.selectSession(id);
           }
         })
       } else if (this.inLiveView) {

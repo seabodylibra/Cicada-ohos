@@ -20,7 +20,7 @@ import { CicadaTheme, ColorPalette } from './Theme';
 
 @Component
 export struct RecordDetailView {
-  @Prop sessionId: string = '';
+  @Prop @Watch('resetDetail') sessionId: string = '';
   @Prop showBack: boolean = true;
   @StorageProp('cicadaRev') rev: number = 0;
   @StorageProp('isDarkMode') isDark: boolean = false;
@@ -44,6 +44,15 @@ export struct RecordDetailView {
   onBack: () => void = () => {};
   onDeleted: () => void = () => {};
   onRetranscribeStarted: () => void = () => {};
+
+  resetDetail(): void {
+    this.searchQuery = '';
+    this.editingSpeakerVoice = -1;
+    this.editingLineId = '';
+    this.showExportSheet = false;
+    this.showRenameSheet = false;
+    this.toastText = '';
+  }
 
   private app(): AppController {
     return this.rev >= 0 ? AppController.get() : AppController.get();
@@ -173,7 +182,7 @@ export struct RecordDetailView {
       if (this.app().store.existingAudioPath(this.sessionId) !== null) {
         Button(this.L('导出原始录音'))
           .width('100%').height(46).borderRadius(23).backgroundColor(this.p().card).fontColor(this.p().link)
-          .enabled(this.app().listen.sessionId !== this.sessionId)
+          .enabled(!this.app().listen.listening || this.app().listen.sessionId !== this.sessionId)
           .onClick(async () => {
             const s = this.session();
             this.showExportSheet = false;
@@ -182,13 +191,13 @@ export struct RecordDetailView {
               this.flashToast(ok ? this.L('已导出原始录音') : this.L('已取消或导出失败'));
             }
           })
-        Button(this.L('使用原始录音重新转写'))
+        Button(this.L('联网转写为新记录（保留原件）'))
           .width('100%').height(46).borderRadius(23).backgroundColor(this.p().card).fontColor(this.p().link)
           .onClick(async () => {
             this.showExportSheet = false;
-            const ok = await this.app().retranscribeSession(this.sessionId);
+            const ok = await this.app().retranscribeSession(this.sessionId).catch((): boolean => false);
             if (ok) this.onRetranscribeStarted();
-            else this.flashToast(this.L('无法开始重新转写，请检查 API Key 或当前是否有任务运行'));
+            else this.flashToast(this.L('请检查联网 AI、Key、原始录音及当前任务'));
           })
       }
 
@@ -231,7 +240,7 @@ export struct RecordDetailView {
   }
 
   @Builder
-  TranscriptList(s: Session) {
+  TranscriptList() {
     Column({ space: 10 }) {
       TextInput({ placeholder: this.L('搜索本场文字与术语变体…'), text: this.searchQuery })
         .onChange((val: string) => { this.searchQuery = val; })
@@ -248,7 +257,7 @@ export struct RecordDetailView {
           Button(this.L('保存'))
             .height(38).borderRadius(19).backgroundColor(this.p().ink).fontColor(this.isDark ? '#15171C' : '#FFFFFF').fontSize(13)
             .onClick(() => {
-              this.app().store.setVoiceName(s.id, this.editingSpeakerVoice, this.speakerNameInput.trim().length > 0 ? this.speakerNameInput : null);
+              this.app().store.setVoiceName(this.sessionId, this.editingSpeakerVoice, this.speakerNameInput.trim().length > 0 ? this.speakerNameInput : null);
               this.editingSpeakerVoice = -1;
             })
           Button(this.L('取消'))
@@ -282,7 +291,7 @@ export struct RecordDetailView {
             Button(this.L('应用修正'))
               .layoutWeight(1).height(36).borderRadius(18).backgroundColor(this.p().accent).fontColor('#FFFFFF').fontSize(13).fontWeight(FontWeight.Bold)
               .onClick(() => {
-                const count = this.app().fixes.edit(this.editingLineId, s.id, this.editingLineText, this.editEverywhere, this.editLearnVocab);
+                const count = this.app().fixes.edit(this.editingLineId, this.sessionId, this.editingLineText, this.editEverywhere, this.editLearnVocab);
                 this.editingLineId = '';
                 if (count > 0) this.flashToast(`已修正 ${count} 处`);
               })
@@ -292,18 +301,18 @@ export struct RecordDetailView {
         .width('100%').padding(12).backgroundColor(this.p().accentPale).borderRadius(16)
       }
 
-      ForEach(this.displayedLines(s), (l: TranscriptLine) => {
+      ForEach(this.displayedLines(this.session()!), (l: TranscriptLine) => {
         Column({ space: 4 }) {
           Row({ space: 8 }) {
             Text(Languages.clock(l.t))
               .fontSize(12)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.p().link)
-            Text(SpeakerLabels.speakerName(l, SpeakerLabels.numbers(s.lines), SpeakerLabels.names(s)))
+            Text(SpeakerLabels.speakerName(l, SpeakerLabels.numbers(this.session()!.lines), SpeakerLabels.names(this.session()!)))
               .fontSize(12)
               .fontWeight(FontWeight.Bold)
-              .fontColor(CicadaTheme.speakerColor(SpeakerLabels.numbers(s.lines).get(l.id) ?? null, this.isDark).fg)
-              .backgroundColor(CicadaTheme.speakerColor(SpeakerLabels.numbers(s.lines).get(l.id) ?? null, this.isDark).bg)
+              .fontColor(CicadaTheme.speakerColor(SpeakerLabels.numbers(this.session()!.lines).get(l.id) ?? null, this.isDark).fg)
+              .backgroundColor(CicadaTheme.speakerColor(SpeakerLabels.numbers(this.session()!.lines).get(l.id) ?? null, this.isDark).bg)
               .padding({ left: 7, right: 7, top: 2, bottom: 2 })
               .borderRadius(6)
             Blank()
@@ -336,7 +345,7 @@ export struct RecordDetailView {
         .border({ width: { bottom: 1 }, color: this.p().divider })
         .alignItems(HorizontalAlign.Start)
         .onClick(() => this.seekAudio(l.t))
-      }, (l: TranscriptLine) => `${l.id}_${l.shown}_${l.dst ?? ''}`)
+      }, (l: TranscriptLine) => `${this.sessionId}_${l.id}_${l.shown}_${l.dst ?? ''}`)
     }
     .width('100%')
   }
@@ -396,6 +405,10 @@ export struct RecordDetailView {
           dragBar: true
         })
 
+        if (this.app().store.gaps(this.sessionId).length > 0) {
+          Text(this.L('未转写段数及时间范围') + ' ' + this.app().store.gaps(this.sessionId))
+            .fontSize(13).fontColor(this.p().warn).padding(8)
+        }
         if (this.toastText.length > 0) {
           Text(this.toastText)
             .fontSize(13)
@@ -446,7 +459,7 @@ export struct RecordDetailView {
               Row({ space: 8 }) {
                 Button(this.app().notes.generating === this.sessionId ? this.L('正在生成纪要…') : this.L('重新生成纪要'))
                   .height(34).borderRadius(17).backgroundColor(this.p().accentPale).fontColor(this.p().link).fontSize(12).fontWeight(FontWeight.Bold)
-                  .enabled(this.app().notes.generating !== this.sessionId)
+                  .enabled(this.app().settings.onlineAI && this.app().ling.usable && this.app().notes.generating !== this.sessionId)
                   .onClick(() => {
                     this.app().notes.generate(this.sessionId).catch(() => {});
                   })
@@ -474,7 +487,7 @@ export struct RecordDetailView {
                 Column({ space: 8 }) {
                   Text(`${this.L('文字记录')} · ${this.session()!.lines.length} 句`)
                     .fontSize(14).fontWeight(FontWeight.Bold).fontColor(this.p().secondary)
-                  this.TranscriptList(this.session()!)
+                  this.TranscriptList()
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
@@ -506,7 +519,7 @@ export struct RecordDetailView {
                   onSeekTime: (sec: number): void => this.seekAudio(sec)
                 })
               } else {
-                this.TranscriptList(this.session()!)
+                this.TranscriptList()
               }
             }
           }

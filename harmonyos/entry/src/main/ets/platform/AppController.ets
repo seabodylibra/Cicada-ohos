@@ -25,7 +25,7 @@ import { LingClient } from '../core/LingClient';
 import { ListenEngine } from '../core/ListenEngine';
 import { LiveFixes } from '../core/LiveFixes';
 import { MeetingEndConfig, MeetingEndReason, MeetingEndWatch, silenceModeOf } from '../core/MeetingEnd';
-import { Session } from '../core/Models';
+import { MeetingNotes, NoteItem, Session, TranscriptLine } from '../core/Models';
 import { NotesEngine } from '../core/NotesEngine';
 import { Providers } from '../core/Providers';
 import { SessionStore } from '../core/SessionStore';
@@ -204,6 +204,7 @@ export class AppController {
     }
 
     const savedSettings = this.fs.readText(this.fs.settingsPath());
+    this.transport.allowed = (): boolean => this.settings.onlineAI;
     this.settings = savedSettings !== null ? AppSettings.fromJsonText(savedSettings) : new AppSettings();
     this.reloadLocalization();
 
@@ -288,6 +289,7 @@ export class AppController {
     /* Network watcher for 90-120 min classroom offline recovery */
     this.netMonitor.start(
       () => {
+        if (!this.settings.onlineAI) return;
         this.ling.networkChanged().catch(() => {});
         this.listen.onNetworkRecovered().catch(() => {});
       },
@@ -343,6 +345,10 @@ export class AppController {
     }, 32);
   }
 
+  get useAI(): boolean {
+    return this.settings.onlineAI && this.ling.canHear;
+  }
+
   async startListening(kind: string = this.settings.source): Promise<boolean> {
     if (this.stopping !== null) return false;
     if (this.listen.listening) return true;
@@ -352,8 +358,9 @@ export class AppController {
     this.settings.source = kind;
     this.saveSettings();
 
-    if (!this.ling.hasKey) {
-      this.startError = Strings.L('请先在设置中配置 AI 服务 API Key');
+    const localOnly = !this.useAI;
+    if (localOnly && !this.settings.recordAudio) {
+      this.startError = Strings.L('请先开启保存录音，或配置并允许联网 AI');
       this.notifyUi();
       return false;
     }
@@ -406,16 +413,16 @@ export class AppController {
         }
         tap = (pcm: Int16Array): void => this.recorder.write(pcm);
       }
-      await this.listen.start(source, kind, session.id, tap);
+      await this.listen.start(source, kind, session.id, tap, localOnly);
 
       const watchCfg = new MeetingEndConfig(
         silenceModeOf(this.settings.silenceEnd),
         this.settings.silenceMinutes * 60.0,
         60.0
       );
-      this.endWatch = new MeetingEndWatch(watchCfg, Date.now() / 1000.0);
+      this.endWatch = localOnly ? null : new MeetingEndWatch(watchCfg, Date.now() / 1000.0);
       this.startTimers();
-      if (this.settings.overlay && kind !== 'playback') {
+      if (!localOnly && this.settings.overlay && kind !== 'playback') {
         this.floatingWindow.show(this.settings.showInCapture).catch(() => {});
       }
       this.notifyUi();
@@ -453,12 +460,15 @@ export class AppController {
     this.listen.tap = null;
     const savedAudio = this.recorder.stop();
     if (this.listen.listening) {
-      await this.listen.stop(null, savedAudio);
+      const session = id !== null ? this.store.get(id) : null;
+      const endedAtMs = session !== null && this.listen.sourceKind !== 'file'
+        ? session.startedAtMs + Math.round(this.listen.heardSeconds * 1000) : null;
+      await this.listen.stop(endedAtMs, savedAudio);
     } else {
       await savedAudio;
     }
     if (id !== null) {
-      this.namer.guess(id, true);
+      if (!this.listen.localOnly) this.namer.guess(id, true);
       this.store.update(id, (s: Session) => {
         s.importing = null;
       });
@@ -510,11 +520,20 @@ export class AppController {
 
   private startTimers(): void {
     this.stopTimers();
+    let retryAt = 0;
     this.endTickTimer = setInterval(() => {
       if (!this.listen.listening || this.endWatch === null || this.importStatus.active) return;
       const id = this.listen.sessionId;
       const s = id !== null ? this.store.get(id) : null;
       const said = s !== null && s.lines.length > 0;
+      if (this.listen.offlinePendingCount > 0 || this.listen.problem !== null) {
+        if (this.listen.offlinePendingCount > 0 && this.networkOnline && this.settings.onlineAI && Date.now() >= retryAt) {
+          retryAt = Date.now() + 30000;
+          this.listen.onNetworkRecovered().catch(() => {});
+        }
+        this.endWatch.heard(Date.now() / 1000.0);
+        return;
+      }
       const reason = this.endWatch.tick(Date.now() / 1000.0, said);
       if (reason !== null) {
         this.autoEndedNotice = reason === MeetingEndReason.NobodySpoke
@@ -571,7 +590,7 @@ export class AppController {
   }
 
   async pickAndImportAudio(): Promise<string | null> {
-    if (this.listen.listening) return null;
+    if (this.listen.listening || this.stopping !== null) return null;
     try {
       const docPicker = new picker.DocumentViewPicker(this.context);
       const opts = new picker.DocumentSelectOptions();
@@ -587,9 +606,9 @@ export class AppController {
   }
 
   async importAudioUri(uri: string): Promise<string | null> {
-    if (this.listen.listening) return null;
-    if (!this.ling.hasKey) {
-      this.startError = Strings.L('请先在设置中配置 AI 服务 API Key 后再导入转写');
+    if (this.listen.listening || this.stopping !== null) return null;
+    if (!this.useAI) {
+      this.startError = Strings.L('请先允许联网 AI 并配置可用的 Key');
       this.notifyUi();
       return null;
     }
@@ -616,6 +635,7 @@ export class AppController {
         pcm = new Int16Array(ab);
       }
 
+      if (this.listen.listening || this.stopping !== null || !this.useAI) return null;
       const session = this.store.begin();
       session.sourceFile = fileName;
       session.sourcePath = uri;
@@ -642,8 +662,8 @@ export class AppController {
 
   async retranscribeSession(sessionId: string): Promise<boolean> {
     if (this.listen.listening) return false;
-    if (!this.ling.hasKey) {
-      this.startError = Strings.L('请先配置 AI 服务 API Key');
+    if (!this.useAI) {
+      this.startError = Strings.L('请先允许联网 AI 并配置可用的 Key');
       this.notifyUi();
       return false;
     }
@@ -671,38 +691,32 @@ export class AppController {
     }
 
     const s = this.store.get(sessionId);
-    if (s === null) return false;
-    this.store.update(sessionId, (item: Session) => {
-      item.lines = [];
-      item.notes = null;
-      item.voiceGuesses = null;
-      item.endedAtMs = null;
-      item.importing = true;
-    });
-    const title = SessionStore.displayTitle(s);
-    await this.runPcmTranscription(sessionId, title, pcm);
+    if (s === null || pcm.length === 0 || this.listen.listening || this.stopping !== null || !this.useAI) return false;
+    const copy = this.store.begin();
+    copy.sourceFile = SessionStore.displayTitle(s);
+    copy.importing = true;
+    this.store.flush();
+    await this.runPcmTranscription(copy.id, SessionStore.displayTitle(s), pcm);
     return true;
   }
 
   async playBundledSample(): Promise<string | null> {
-    if (this.listen.listening) return null;
+    if (this.listen.listening || this.stopping !== null) return null;
     const raw = this.fs.readRawBytes('sample.wav');
     if (raw === null) return null;
-    const pcm = Wav.read(raw);
-    if (!this.ling.hasKey) {
-      /* Play audio sample directly so onboarding works even before entering an API key */
-      await this.player.playPcm24k(Wav.pcmFromWav(raw), SAMPLE_RATE);
-      return null;
-    }
     const session = this.store.begin();
     session.sourceFile = 'sample.wav';
-    session.importing = true;
-    const wavPath = this.store.audioWavPath(session.id);
-    if (this.fs.writeBytes(wavPath, raw)) {
-      session.hasAudio = true;
-    }
-    this.store.flush();
-    return await this.runPcmTranscription(session.id, '示例会议 (sample.wav)', pcm);
+    session.hasAudio = this.fs.writeBytes(this.store.audioWavPath(session.id), raw);
+    session.title = Strings.L('离线示例 · 发布计划');
+    session.lines = [
+      new TranscriptLine('demo-1', 0, 'them', 'Okay, so where are we on the launch?', '发布进展如何？', 'en', 'zh-CN', 1),
+      new TranscriptLine('demo-2', 2, 'them', 'Uh, I think we can ship March third, if design signs off by Friday.', '如果设计团队周五前确认，三月三日就能上线。', 'en', 'zh-CN', 2),
+      new TranscriptLine('demo-3', 6.9, 'them', "Great, let's lock that in.", '好，就这么定了。', 'en', 'zh-CN', 1)
+    ];
+    session.notes = new MeetingNotes(session.title, Strings.L('计划于 3 月 3 日发布，前提是设计团队在周五前确认。'),
+      [], [], [new NoteItem(Strings.L('周五前确认设计稿'), null, 1, 2)], [], 3, true, Date.now());
+    this.store.end(session.id, session.startedAtMs + Math.round(Wav.read(raw).length * 1000 / SAMPLE_RATE));
+    return session.id;
   }
 
   private async runPcmTranscription(sessionId: string, fileName: string, pcm: Int16Array): Promise<string> {

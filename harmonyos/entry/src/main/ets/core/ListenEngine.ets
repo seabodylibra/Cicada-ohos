@@ -143,8 +143,24 @@ export class ListenEngine {
     return this.settings.targetCode;
   }
 
+  localOnly: boolean = false;
+  private missing: number = 0;
+  private firstMissing: number = Infinity;
+  private lastMissing: number = 0;
+
+  get gapSummary(): string {
+    if (this.missing === 0) return '';
+    return String(this.missing) + ' · ' + Languages.clock(this.firstMissing) + ' – ' + Languages.clock(this.lastMissing);
+  }
+
+  private markMissing(seg: Segment): void {
+    this.missing++;
+    this.firstMissing = Math.min(this.firstMissing, seg.start);
+    this.lastMissing = Math.max(this.lastMissing, seg.start + seg.seconds);
+  }
+
   get canSay(): boolean {
-    return this.listening && this.sourceKind === 'mic';
+    return !this.localOnly && this.listening && this.sourceKind === 'mic';
   }
 
   get theirLanguage(): string {
@@ -164,7 +180,8 @@ export class ListenEngine {
     from: AudioSource,
     kind: string,
     existingSessionId: string | null = null,
-    onTap: ((pcm: Int16Array) => void) | null = null
+    onTap: ((pcm: Int16Array) => void) | null = null,
+    localOnly: boolean = false
   ): Promise<string> {
     if (this.listening && this.sessionId !== null) {
       return this.sessionId;
@@ -173,7 +190,12 @@ export class ListenEngine {
     const session = existingSessionId !== null
       ? (this.store.get(existingSessionId) ?? this.store.begin())
       : this.store.begin();
+    this.localOnly = localOnly;
+    this.missing = 0;
+    this.firstMissing = Infinity;
+    this.lastMissing = 0;
     this.generation++;
+    this.flushingOffline = false;
     this.delivery = Promise.resolve();
     this.sessionId = session.id;
     this.sourceKind = kind;
@@ -210,9 +232,10 @@ export class ListenEngine {
 
     const seg = new Segmenter(kind === 'mic' ? new VoiceGate() : null);
     seg.onSegment = (s: Segment): void => {
+      if (this.onWords !== null) this.onWords();
       this.sendSegment(s);
     };
-    this.segmenter = seg;
+    this.segmenter = localOnly ? null : seg;
     this.source = from;
     from.onSamples = (pcm: Int16Array): void => {
       this.onAudioChunk(pcm);
@@ -234,7 +257,7 @@ export class ListenEngine {
       this.changed();
       throw (err instanceof Error ? err : new Error('audio_start_failed'));
     }
-    this.notes.begin(session.id);
+    if (!localOnly) this.notes.begin(session.id);
     Log.d(`listen: started ${session.id} source=${kind} target=${this.target}`);
     this.changed();
     return session.id;
@@ -285,11 +308,20 @@ export class ListenEngine {
           session.hasAudio = true;
         });
       }
+      this.generation++;
+      this.segments.forEach((seg: Segment, index: number) => {
+        if (!this.done.has(index) || this.done.get(index) !== null) this.markMissing(seg);
+      });
+      this.offlineQueue.forEach((item: QueuedOfflineSegment) => this.markMissing(item.segment));
+      this.offlineQueue = [];
+      this.segments.clear();
+      this.voiceTasks.clear();
+      if (this.missing > 0) this.store.saveGaps(id, this.gapSummary);
       this.store.end(id, endedAtMs);
       Log.d(`listen: stopped ${id}, ${this.lineCount} lines`);
     }
     this.changed();
-    this.notes.finish().catch(() => {});
+    if (!this.localOnly) this.notes.finish().catch(() => {});
   }
 
   hold(): void {
@@ -343,32 +375,40 @@ export class ListenEngine {
         const target = this.settings.targetFor(this.hint);
         try {
           const clip = await this.encodeClip(item.segment.samples);
+          if (generation !== this.generation) return;
+          if (this.offlineQueue[0] !== item) continue;
           const heard = await this.translator.hear(clip, target, this.hint, item.segment.seconds);
           if (generation !== this.generation) return;
-          this.offlineQueue.shift();
+          if (this.offlineQueue[0] !== item) continue;
           this.problem = null;
           this.problemKind = null;
           if (heard !== null) {
             const voice = await this.resolveVoice(item.voice, item.segment, heard, generation);
             if (generation !== this.generation) return;
+            if (this.offlineQueue[0] !== item) continue;
             await this.recordLine(item.segment, heard, voice, item.sessionId);
           }
+          if (generation !== this.generation) return;
+          if (this.offlineQueue[0] === item) this.offlineQueue.shift();
           this.changed();
         } catch (err) {
           if (generation !== this.generation) return;
+          if (this.offlineQueue[0] !== item) continue;
           item.attempts++;
           if (err instanceof LingException && (err.kind === LingErrorKind.Network || err.kind === LingErrorKind.Timeout)) {
             break;
           }
           if (item.attempts >= 3) {
+            this.markMissing(item.segment);
             this.offlineQueue.shift();
+            this.changed();
           } else {
             break;
           }
         }
       }
     } finally {
-      this.flushingOffline = false;
+      if (generation === this.generation) this.flushingOffline = false;
       this.changed();
     }
   }
@@ -525,12 +565,19 @@ export class ListenEngine {
           }
           if (err.kind === LingErrorKind.Network || err.kind === LingErrorKind.Timeout) {
             if (this.offlineQueue.length >= ListenEngine.MAX_OFFLINE_QUEUE) {
+              this.markMissing(this.offlineQueue[0].segment);
               this.offlineQueue.shift();
             }
             const vp = this.voiceTasks.get(seg.index) ?? null;
             this.offlineQueue.push(new QueuedOfflineSegment(seg, activeSessionId, vp));
+          } else {
+            this.markMissing(seg);
           }
+          this.changed();
           Log.d(`listen: segment ${seg.index} failed ${err.message}`);
+        } else {
+          this.markMissing(seg);
+          this.changed();
         }
       }
       this.done.set(seg.index, heard);
@@ -550,7 +597,6 @@ export class ListenEngine {
       const heard = this.done.get(idx) ?? null;
       const seg = this.segments.get(idx);
       this.done.delete(idx);
-      this.segments.delete(idx);
       this.nextToDeliver++;
       const vp = this.voiceTasks.get(idx) ?? null;
       this.voiceTasks.delete(idx);
@@ -560,6 +606,7 @@ export class ListenEngine {
         await this.recordLine(seg, heard, voice);
         deliveredAny = true;
       }
+      if (generation === this.generation) this.segments.delete(idx);
     }
     if (deliveredAny) {
       this.changed();

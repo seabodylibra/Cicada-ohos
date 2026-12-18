@@ -9,6 +9,8 @@ import { HttpResponse, HttpTransport } from '../core/LingClient';
 import { Log, Utf8Codec } from '../core/Support';
 
 export class HarmonyHttpTransport implements HttpTransport {
+  allowed: () => boolean = (): boolean => false;
+
   async send(
     url: string,
     method: string,
@@ -17,6 +19,7 @@ export class HarmonyHttpTransport implements HttpTransport {
     timeoutMs: number,
     expectBinary: boolean = false
   ): Promise<HttpResponse> {
+    if (!this.allowed()) throw new Error('online_ai_disabled');
     const client = http.createHttp();
     try {
       const hdrObj: Record<string, string> = {};
@@ -41,8 +44,8 @@ export class HarmonyHttpTransport implements HttpTransport {
         res = await client.request(url, options);
       } catch (err) {
         const be = err as BusinessError;
-        Log.d(`http: request failed code=${be.code ?? 'err'} msg=${be.message ?? ''}`);
-        throw new Error(`HTTP error ${be.code ?? 'unknown'}: ${be.message ?? 'network failure'}`);
+        Log.d(`http: request failed code=${be.code ?? 'err'}`);
+        throw new Error(`HTTP error ${be.code ?? 'unknown'}`);
       }
       const status = res.responseCode;
       let retryAfter: string | null = null;

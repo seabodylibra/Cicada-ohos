@@ -125,7 +125,7 @@ def downloads(released):
     return out
 
 
-PLATFORM_NAMES = {"mac": "Mac", "windows": "Windows", "linux": "Linux", "android": "Android", "ios": "iPhone · iPad"}
+PLATFORM_NAMES = {"mac": "Mac", "windows": "Windows", "linux": "Linux", "android": "Android", "ios": "iPhone · iPad", "harmonyos": "HarmonyOS NEXT"}
 
 
 def download_cards(t, dl, version):
@@ -199,8 +199,8 @@ def main():
     latest = released[0]
     for r in log:
         for i in r["items"]:
-            if not set(i.get("platforms") or ()) <= set(ALL_PLATFORMS) or not i.get("platforms"):
-                sys.exit(f"site.py: changelog.json {r['version']} “{i['title']}”: platforms must be some of {ALL_PLATFORMS}")
+            if not set(i.get("platforms") or ()) <= set(PLATFORM_NAMES) or not i.get("platforms"):
+                sys.exit(f"site.py: changelog.json {r['version']} “{i['title']}”: platforms must be some of {list(PLATFORM_NAMES)}")
     dl = downloads(released)
     mac_dl = dl["mac"][1]["dmg"] if "mac" in dl else DOWNLOAD
     common = {"SITE": SITE, "REPO": REPO, "DOWNLOAD": mac_dl, "VERSION": latest["version"], "REV": rev(),
@@ -330,10 +330,10 @@ def main():
     filters = f'<button type="button" data-kind="all" aria-pressed="true">全部<span>{sum(counts.values())}</span></button>'
     filters += "".join(f'<button type="button" data-kind="{k}" aria-pressed="false">{n}<span>{counts[k]}</span></button>'
                        for k, n in KINDS)
-    pcounts = {p: sum(1 for r in log for i in r["items"] if p in i["platforms"]) for p in ALL_PLATFORMS}
+    pcounts = {p: sum(1 for r in log for i in r["items"] if p in i["platforms"]) for p in PLATFORM_NAMES}
     pfilters = '<button type="button" data-platform="all" aria-pressed="true">全部平台</button>'
     pfilters += "".join(f'<button type="button" data-platform="{p}" aria-pressed="false">{PLATFORM_NAMES[p]}<span>{pcounts[p]}</span></button>'
-                        for p in ALL_PLATFORMS)
+                        for p in PLATFORM_NAMES)
     versions = "".join(f'<a href="#{anchor(r["version"])}"><b>{r["version"]}</b>'
                        f'<span>{r["date"] or "即将发布"}</span></a>' for r in log)
     crumbs_ld = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [

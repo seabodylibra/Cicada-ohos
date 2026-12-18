@@ -37,7 +37,7 @@ export struct NotesContentView {
             .fontSize(15)
             .fontColor(this.p().secondary)
           if (this.isLive) {
-            Text(this.L('每 45 秒自动增量更新，长课堂（90–120 分钟）结束后自动分段汇总'))
+            Text(this.L('每 45 秒更新，长录音结束后分段汇总'))
               .fontSize(13)
               .fontColor(this.p().tertiary)
               .textAlign(TextAlign.Center)

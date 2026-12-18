@@ -32,6 +32,7 @@ export class AppSettings {
   aiCustomNotesBase: string = '';
   view: string = 'notes';
   showInCapture: boolean = false;
+  onlineAI: boolean = false;
   onboarded: boolean = false;
   uiLanguage: string = 'system';
   source: string = 'mic';
@@ -88,6 +89,7 @@ export class AppSettings {
     m.set('aiCustomNotesOwn', JsonValue.bool(this.aiCustomNotesOwn));
     m.set('aiCustomNotesBase', JsonValue.str(this.aiCustomNotesBase));
     m.set('showInCapture', JsonValue.bool(this.showInCapture));
+    m.set('onlineAI', JsonValue.bool(this.onlineAI));
     m.set('onboarded', JsonValue.bool(this.onboarded));
     m.set('uiLanguage', JsonValue.str(this.uiLanguage));
     m.set('source', JsonValue.str(this.source));
@@ -135,6 +137,7 @@ export class AppSettings {
     s.aiCustomNotesOwn = jObjGetBool(o, 'aiCustomNotesOwn') ?? false;
     s.aiCustomNotesBase = jObjGetStr(o, 'aiCustomNotesBase') ?? '';
     s.showInCapture = jObjGetBool(o, 'showInCapture') ?? false;
+    s.onlineAI = jObjGetBool(o, 'onlineAI') ?? false;
     s.onboarded = jObjGetBool(o, 'onboarded') ?? false;
     s.uiLanguage = jObjGetStr(o, 'uiLanguage') ?? s.uiLanguage;
     s.source = jObjGetStr(o, 'source') ?? s.source;

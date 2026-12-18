@@ -5,6 +5,7 @@
  * Step 2: Test bundled sample.wav & start using Cicada
  */
 
+import { PrivacyChoice } from './PrivacyChoice';
 import { AICheck, CheckStep, StepStateKind } from '../core/AICheck';
 import { Provider, Providers } from '../core/Providers';
 import { Strings } from '../core/Strings';
@@ -30,7 +31,7 @@ export struct OnboardingView {
   @State micGranted: boolean = false;
 
   onFinish: () => void = () => {};
-  onOpenLive: () => void = () => {};
+  onOpenRecord: (id: string) => void = () => {};
 
   aboutToAppear(): void {
     const app = AppController.get();
@@ -135,7 +136,7 @@ export struct OnboardingView {
                   .fontSize(24)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.p().ink)
-                Text(this.L('识别、翻译和纪要都靠它，API Key 仅硬件加密存于本机'))
+                Text(this.L('无需 Key 即可录音和查看示例'))
                   .fontSize(13)
                   .fontColor(this.p().secondary)
               }
@@ -145,6 +146,7 @@ export struct OnboardingView {
             .width('100%')
             .alignItems(VerticalAlign.Center)
 
+            PrivacyChoice({ enabledAI: this.app().settings.onlineAI })
             /* Provider selector */
             Column({ space: 12 }) {
               Text(this.L('选择 AI 服务'))
@@ -278,7 +280,7 @@ export struct OnboardingView {
                 .backgroundColor(this.p().ink)
                 .fontColor(this.isDark ? '#15171C' : '#FFFFFF')
                 .fontWeight(FontWeight.Bold)
-                .enabled(!this.checking)
+                .enabled(!this.checking && this.app().settings.onlineAI)
                 .onClick(() => {
                   this.saveAndCheckKey();
                 })
@@ -320,7 +322,7 @@ export struct OnboardingView {
               .fontSize(28)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.p().ink)
-            Text(this.L('课堂连续录音、面对面双语同传需要麦克风权限，支持锁屏与后台 90–120 分钟连续录音。'))
+            Text(this.L('现场录音需要麦克风权限。后台录音可能被系统中断。'))
               .fontSize(15)
               .lineHeight(22)
               .fontColor(this.p().secondary)
@@ -380,7 +382,7 @@ export struct OnboardingView {
               .fontColor(this.p().secondary)
 
             Column({ space: 12 }) {
-              Button(this.L('试听 / 转写内置示例会议'))
+              Button(this.L('查看离线示例'))
                 .width('100%')
                 .height(48)
                 .borderRadius(24)
@@ -393,11 +395,11 @@ export struct OnboardingView {
                   app.saveSettings();
                   this.onFinish();
                   app.playBundledSample().then((sid: string | null) => {
-                    if (sid !== null) this.onOpenLive();
+                    if (sid !== null) this.onOpenRecord(sid);
                   }).catch(() => {});
                 })
 
-              Text(this.L('提示：若暂未填写 API Key，点击示例将直接播放内置演示音频；配置 Key 后将完整演示实时字幕与 AI 纪要生成。'))
+              Text(this.L('离线示例含录音、预制双语字幕和纪要，无需 Key。'))
                 .fontSize(13)
                 .lineHeight(20)
                 .fontColor(this.p().secondary)

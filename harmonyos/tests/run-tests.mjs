@@ -245,6 +245,75 @@ try {
     assert.equal(lines.length, 2);
   });
 
+  await test('Online AI defaults off on upgrade and blocks HTTP before creating a client', async () => {
+    const settings = SettingsMod.AppSettings.fromJsonText('{"onboarded":true}');
+    let clients = 0;
+    const { HarmonyHttpTransport } = loadPlatform('HarmonyHttpTransport', {
+      '@kit.NetworkKit': { http: { createHttp() { clients++; throw Error('mock'); } } }
+    });
+    const transport = new HarmonyHttpTransport();
+    transport.allowed = () => settings.onlineAI;
+    const send = () => transport.send('https://example.invalid', 'GET', null, new Map(), 100);
+    await assert.rejects(send, /online_ai_disabled/);
+    assert.equal(clients, 0);
+    settings.onlineAI = true;
+    assert.equal(SettingsMod.AppSettings.fromJsonText(JsonMod.JsonCodec.write(settings.toJson(), true, true)).onlineAI, true);
+    await assert.rejects(send, /mock/);
+    settings.onlineAI = false;
+    await assert.rejects(send, /online_ai_disabled/);
+    assert.equal(clients, 1);
+  });
+
+  await test('Local mode records PCM without ASR, speech or notes, preserving same-second sessions', async () => {
+    const store = new StoreMod.SessionStore(new StoreMod.MemoryStorageBackend(), false);
+    const engine = new ListenMod.ListenEngine({}, {}, store, {}, new SettingsMod.AppSettings());
+    const source = new AudioMod.SilentAudioSource();
+    let count = 0;
+    const id = await engine.start(source, 'mic', null, pcm => count += pcm.length, true);
+    source.onSamples(new Int16Array(16000).fill(8000));
+    assert.equal(engine.canSay, false);
+    assert.equal(engine.segmenter, null);
+    assert.equal(count, 16000);
+    await engine.stop(null, Promise.resolve(true));
+    assert.equal(store.get(id).hasAudio, true);
+    assert.notEqual(store.begin(store.get(id).startedAtMs).id, id);
+  });
+
+  await test('Offline overflow and stop persist the missing span outside session.json', async () => {
+    const {engine, send, drain} = await voiceSession(async () => {
+      throw new AICheckMod.LingException(AICheckMod.LingErrorKind.Network);
+    }, async () => null);
+    const id = engine.sessionId;
+    for (let i = 1; i <= 43; i++) send(i);
+    await drain();
+    assert.equal(engine.offlinePendingCount, 40);
+    assert.match(engine.gapSummary, /^3 · .*02.*07$/);
+    await engine.stop(null, Promise.resolve(true));
+    assert.equal(engine.offlinePendingCount, 0);
+    assert.match(engine.store.gaps(id), /^43 · .*02.*1:27$/);
+    assert.doesNotMatch(engine.store.backend.readText(engine.store.sessionFilePath(id)), /gaps/);
+    engine.store.delete(id);
+    assert.equal(engine.store.gaps(id), '');
+  });
+
+  await test('Retry exhaustion reports a gap and later sessions start clean', async () => {
+    let online = false;
+    const {engine, send, drain} = await voiceSession(async () => {
+      if (!online) throw new AICheckMod.LingException(AICheckMod.LingErrorKind.Network);
+      throw Error('bad response');
+    }, async () => null);
+    send(1);
+    await drain();
+    online = true;
+    for (let n = 0; n < 3; n++) await engine.onNetworkRecovered();
+    assert.equal(engine.offlinePendingCount, 0);
+    assert.match(engine.gapSummary, /^1 · /);
+    await engine.stop(null, Promise.resolve(true));
+    await engine.start(new AudioMod.SilentAudioSource(), 'mic');
+    assert.equal(engine.gapSummary, '');
+    await engine.stop();
+  });
+
   await test('Offline voiceprint runs once after successful replay', async () => {
     let calls = 0;
     let online = false;

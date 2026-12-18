@@ -309,10 +309,12 @@ export struct LiveListeningView {
 
       /* Status Banners (Offline recovery, Mic silenced, Problem, Silence Countdown) */
       Column({ space: 8 }) {
-        if (!this.app().networkOnline || this.app().listen.offlinePendingCount > 0) {
-          Text(this.app().networkOnline
-            ? `网络已恢复，正在自动续传 ${this.app().listen.offlinePendingCount} 段语音…`
-            : `当前断网，已本地缓存 ${this.app().listen.offlinePendingCount} 段语音（录音照常保存，联网后自动补转写）`)
+        if (this.app().listen.gapSummary.length > 0) {
+          Text(this.L('未转写段数及时间范围') + ' ' + this.app().listen.gapSummary)
+            .fontSize(13).fontColor(this.p().warn).width('100%')
+        }
+        if (!this.app().listen.localOnly && (!this.app().networkOnline || this.app().listen.offlinePendingCount > 0)) {
+          Text(this.L('待重试段数（停止后不再重试）') + ' ' + this.app().listen.offlinePendingCount)
             .fontSize(13)
             .fontColor(this.p().warn)
             .backgroundColor(this.p().warnPale)
@@ -412,7 +414,13 @@ export struct LiveListeningView {
       .padding({ left: 16, right: 16, top: 8 })
 
       /* Main Content */
-      if (this.faceSplitMode && this.app().listen.canSay) {
+      if (this.app().listen.localOnly) {
+        Column({ space: 12 }) {
+          Text(this.L('仅录音到本机')).fontSize(24).fontWeight(FontWeight.Bold).fontColor(this.p().ink)
+          Text(this.L('请手动停止录音。稍后可从记录中重新转写。')).fontSize(14).fontColor(this.p().secondary)
+        }
+        .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center).padding(20)
+      } else if (this.faceSplitMode && this.app().listen.canSay) {
         this.FaceToFaceSplitBody()
       } else if (CicadaTheme.isWide(this.windowWidth)) {
         /* Tablet / Landscape / 2-in-1 2-column live dashboard */

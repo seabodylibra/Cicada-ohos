@@ -4,6 +4,8 @@
 
 <h1 align="center">Cicada · 知了</h1>
 
+<p align="center"><a href="harmonyos/BETA.md"><strong>HarmonyOS NEXT 커뮤니티 베타 · 설치 및 개인정보</strong></a></p>
+
 <p align="center">
   어떤 회의도, 어떤 방송도 언어 장벽 없이.<br>
   알아듣고, 말하고, 기록합니다. Mac, Windows, Linux, Android, iPhone, iPad에서 실시간 회의록, 이중 언어 기록, 자막, 동시통역을 제공합니다.
@@ -51,7 +53,7 @@
 | Linux | Ubuntu 22.04 / 24.04 데스크톱 | AI 서비스 키 필요. 화면 공유 시 회의록 창이 보임. [linux/](linux/README.md) 참고 |
 | Android | Android 10+ | AI 서비스 키 필요. 동영상·라이브 자막, 대면 통역. [android/](android/README.md) 참고 |
 | iPhone / iPad | iOS / iPadOS 26+ | TestFlight 공개 베타. 기기 내 음성 인식(키 없이도 사용 가능). 마이크로 회의실을 듣고, 화면 방송으로 다른 앱 소리도 들음. 대면 통역. [아래](#iphone-및-ipad) 참고 |
-| HarmonyOS NEXT | HarmonyOS NEXT 5.0+ (API 12+) | 네이티브 ArkTS / ArkUI + C/NAPI 포트 (`com.wquguru.cicada.ohos`, Android 버전과 공존 가능). AI 서비스 키 필요. [harmonyos/](harmonyos/README.md) 및 [OHOS Releases](https://github.com/seabodylibra/Cicada-ohos/releases) 참고 |
+| HarmonyOS NEXT | HarmonyOS NEXT 5.0+ (API 12+) | 네이티브 ArkTS / ArkUI + C/NAPI 포트 (`com.wquguru.cicada.ohos`, Android 버전과 공존 가능). 기기 녹음과 예시는 키 없이 사용 가능. 온라인 AI는 동의 및 키 필요. [harmonyos/](harmonyos/README.md) 및 [OHOS Releases](https://github.com/seabodylibra/Cicada-ohos/releases) 참고 |
 
 설치 파일은 [웹사이트 다운로드 페이지](https://cicada.indaloop.app/ko/download/)와 [Releases](https://github.com/wquguru/cicada/releases)에서 받을 수 있습니다. iPhone·iPad 버전은 [TestFlight](https://testflight.apple.com/join/6qzpqJQf)에서 설치합니다. 모든 플랫폼이 버전 번호와 회의 기록 형식을 공유하며, 아래 기능은 Mac 버전을 기준으로 설명합니다.
 

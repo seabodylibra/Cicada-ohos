@@ -2,12 +2,16 @@
 
 `Cicada-ohos` 是开源项目 [wquguru/cicada](https://github.com/wquguru/cicada) 的原生 **HarmonyOS NEXT** 客户端移植版，使用纯 **ArkTS + ArkUI + Stage 模型 + 原生 C/NAPI** 构建，零第三方 ArkTS 依赖，保留与官方 Mac / Android 版本逐字节一致的会议记录格式（`session.json`）、提示词、多语言文案、YAML Frontmatter 导出格式及端侧 WeSpeaker ResNet34-LM C 声纹识别引擎。
 
+[社区测试版安装与使用](BETA.md) · [隐私说明](PRIVACY.md) · [发布验证](COMMUNITY_RELEASE.md)
+
 ## 核心能力
+
+- 本地录音和内置示例无需 Key。联网 AI 默认关闭，升级后也需在设置中主动开启。
 
 - **麦克风与后台录音**：
   - `@kit.AudioKit`（`AudioCapturer` 16 kHz / 16-bit / 单声道）+ `@kit.BackgroundTasksKit`（`audioRecording` 长时任务）。已通过[平板短时锁屏测试](RECORDING_AUDIT.md)，90–120 分钟连续录课仍需验证。
   - **AAC 录音**。实时录音以 16 kHz 单声道、目标 32 kbps 写入 `system.aac`，结束后封装为 `system.m4a`。编码器启动失败时回退 WAV，保留旧录音兼容。Ling 语音分段目标 24 kbps，其他服务商保持 WAV。
-  - **断网缓存与自动续传**：集成 `@kit.NetworkKit` 实时网络监听，断网时有界队列缓存语音分段，网络恢复后自动补转写并同步更新纪要。
+  - **断网缓存与自动续传**：集成 `@kit.NetworkKit` 实时网络监听，断网时有界队列缓存语音分段，网络恢复后尝试重传。最多保留 40 段，停止后不再重试。
   - **长课堂分段总结**：延续上游超过 100 分钟自动分段并行生成 + 汇总合并机制，避免上下文超长截断。
 - **实时语音识别、双语字幕与面对面同传**：
   - 自适应端点检测（`Segmenter` + `VoiceGate` + 100 Hz 高通去低频轰鸣 + 稳态噪声抑制）。
@@ -25,7 +29,7 @@
   - 原生 NAPI 接入鸿蒙官方 `OH_AVScreenCapture`（`OH_ALL_PLAYBACK` + 过滤知了自身音频），开始时触发系统录屏/内录授权框。
 - **导入录音、重新转写与多格式导出（Obsidian 联动）**：
   - 支持导入 `.wav`、`.m4a`、`.mp3`、`.aac`、`.mp4`、`.flac`、`.ogg`（通过原生 `OH_AVSource` + `OH_AVDemuxer` + `OH_AudioCodec` 解码重采样为 16 kHz 单声道 PCM）。
-  - 支持历史记录回放（拖动进度条、点击字幕/要点跳转、`1×/1.5×/2×` 倍速）与一键「重新转写」。
+  - 支持历史记录回放（拖动进度条、点击字幕/要点跳转、`1×/1.5×/2×` 倍速）与联网重新转写。重新转写会生成新记录，录音仍在原记录中。
   - 导出 **Markdown (`.md`)**、**SRT (`.srt`)**、**Word (`.docx`)**，并支持授权文件夹 / `Download/com.wquguru.cicada` 自动同步 Markdown（含 Obsidian YAML Frontmatter 与 `#cicada` 标签）。
 - **鸿蒙全场景与视觉适配**：
   - 完整适配手机、平板、横屏、分屏、2-in-1、深色模式与沉浸式状态栏/导航条避让。
