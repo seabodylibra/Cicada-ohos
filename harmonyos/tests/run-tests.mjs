@@ -75,6 +75,7 @@ try {
   const ExportMod = await mod('Export');
   const FolderMod = await mod('FolderExport');
   const SearchMod = await mod('TranscriptSearch');
+  const { TranscriptRow } = await mod('TranscriptRows');
   const EndMod = await mod('MeetingEnd');
   const VoicesMod = await mod('Voices');
   const StoreMod = await mod('SessionStore');
@@ -881,6 +882,32 @@ try {
 
     const guess = SpeakersMod.SpeakerNamer.read('{"speakers":[{"speaker":1,"name":"Alice","evidence":"L1"}]}', lines);
     assert.equal(guess.found.get(0).name, 'Alice');
+  });
+
+  await test('Tablet first render bounds rows, preserves full-session labels and finds the final translation', () => {
+    const s = new StoreMod.SessionStore(new StoreMod.MemoryStorageBackend(), false).begin();
+    for (let i = 0; i < 639; i++) {
+      s.lines.push(new ModelsMod.TranscriptLine('l' + i, i, 'them', 'This speaker has a substantive sentence.',
+        i === 638 ? '会议的最后一句' : null, 'en', 'zh-CN', i < 600 ? 0 : 1));
+    }
+    const labels = SpeakersMod.SpeakerLabels;
+    const numbers = labels.numbers;
+    let scans = 0;
+    labels.numbers = lines => { scans++; return numbers(lines); };
+    try {
+      const first = TranscriptRow.visible(s, '', TranscriptRow.PAGE);
+      assert.equal(scans, 1);
+      assert.equal(first.length, 24);
+      assert.equal(first[0].number, 1);
+      s.voiceNames = new Map([['1', 'Alice']]);
+      const last = TranscriptRow.visible(s, '最后一句', TranscriptRow.PAGE);
+      assert.deepEqual(last.map(r => [r.line.id, r.position, r.number, r.name]), [['l638', 1, 2, 'Alice']]);
+      const all = TranscriptRow.visible(s, '', 648);
+      assert.deepEqual(all.map(r => r.line), s.lines);
+      assert.equal(all[638].position, 639);
+    } finally {
+      labels.numbers = numbers;
+    }
   });
 
   await test('TranscriptSearch, MeetingEndWatch, VoiceCatalog', () => {

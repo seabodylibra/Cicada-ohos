@@ -8,12 +8,12 @@
  * - Export sheet: Markdown (.md), SRT (.srt), Word (.docx), Obsidian folder sync, Copy Markdown
  */
 
-import { Session, TranscriptLine } from '../core/Models';
+import { Session } from '../core/Models';
 import { SessionStore } from '../core/SessionStore';
 import { SpeakerLabels } from '../core/Speakers';
 import { Strings } from '../core/Strings';
 import { Languages } from '../core/Support';
-import { TranscriptSearch } from '../core/TranscriptSearch';
+import { TranscriptRow } from '../core/TranscriptRows';
 import { AppController } from '../platform/AppController';
 import { NotesContentView } from './NotesContentView';
 import { CicadaTheme, ColorPalette } from './Theme';
@@ -30,6 +30,7 @@ export struct RecordDetailView {
 
   @State activeTab: number = 0; // 0 = 纪要, 1 = 文字记录
   @State searchQuery: string = '';
+  @State lineLimit: number = TranscriptRow.PAGE;
   @State showExportSheet: boolean = false;
   @State showRenameSheet: boolean = false;
   @State renameInput: string = '';
@@ -46,6 +47,7 @@ export struct RecordDetailView {
   onRetranscribeStarted: () => void = () => {};
 
   resetDetail(): void {
+    this.lineLimit = TranscriptRow.PAGE;
     this.searchQuery = '';
     this.editingSpeakerVoice = -1;
     this.editingLineId = '';
@@ -81,13 +83,6 @@ export struct RecordDetailView {
     setTimeout(() => {
       if (this.toastText === msg) this.toastText = '';
     }, 2800);
-  }
-
-  private displayedLines(s: Session): TranscriptLine[] {
-    const q = this.searchQuery.trim();
-    if (q.length === 0) return s.lines;
-    const terms = TranscriptSearch.terms(q, s.notes?.terms ?? []);
-    return s.lines.filter((l: TranscriptLine) => TranscriptSearch.matchesLine(l, terms));
   }
 
   private speakerNumbersList(s: Session): number[] {
@@ -243,7 +238,10 @@ export struct RecordDetailView {
   TranscriptList() {
     Column({ space: 10 }) {
       TextInput({ placeholder: this.L('搜索本场文字与术语变体…'), text: this.searchQuery })
-        .onChange((val: string) => { this.searchQuery = val; })
+        .onChange((val: string) => {
+          this.lineLimit = TranscriptRow.PAGE;
+          this.searchQuery = val;
+        })
         .height(40)
         .borderRadius(20)
         .backgroundColor(this.p().ground)
@@ -301,18 +299,18 @@ export struct RecordDetailView {
         .width('100%').padding(12).backgroundColor(this.p().accentPale).borderRadius(16)
       }
 
-      ForEach(this.displayedLines(this.session()!), (l: TranscriptLine) => {
+      ForEach(TranscriptRow.visible(this.session()!, this.searchQuery, this.lineLimit), (row: TranscriptRow) => {
         Column({ space: 4 }) {
           Row({ space: 8 }) {
-            Text(Languages.clock(l.t))
+            Text(Languages.clock(row.line.t))
               .fontSize(12)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.p().link)
-            Text(SpeakerLabels.speakerName(l, SpeakerLabels.numbers(this.session()!.lines), SpeakerLabels.names(this.session()!)))
+            Text(row.name)
               .fontSize(12)
               .fontWeight(FontWeight.Bold)
-              .fontColor(CicadaTheme.speakerColor(SpeakerLabels.numbers(this.session()!.lines).get(l.id) ?? null, this.isDark).fg)
-              .backgroundColor(CicadaTheme.speakerColor(SpeakerLabels.numbers(this.session()!.lines).get(l.id) ?? null, this.isDark).bg)
+              .fontColor(CicadaTheme.speakerColor(row.number, this.isDark).fg)
+              .backgroundColor(CicadaTheme.speakerColor(row.number, this.isDark).bg)
               .padding({ left: 7, right: 7, top: 2, bottom: 2 })
               .borderRadius(6)
             Blank()
@@ -320,20 +318,20 @@ export struct RecordDetailView {
               .fontSize(12)
               .fontColor(this.p().tertiary)
               .onClick(() => {
-                this.editingLineId = l.id;
-                this.editingLineText = l.shown;
+                this.editingLineId = row.line.id;
+                this.editingLineText = row.line.shown;
               })
           }
           .width('100%')
 
-          Text(l.shown)
+          Text(row.line.shown)
             .fontSize(15)
             .lineHeight(23)
             .fontColor(this.p().ink)
             .width('100%')
 
-          if (l.dst !== null && l.dst.length > 0 && l.dst !== l.shown) {
-            Text(l.dst)
+          if (row.line.dst !== null && row.line.dst.length > 0 && row.line.dst !== row.line.shown) {
+            Text(row.line.dst)
               .fontSize(15)
               .lineHeight(23)
               .fontColor(this.p().secondary)
@@ -344,8 +342,13 @@ export struct RecordDetailView {
         .padding({ top: 10, bottom: 10 })
         .border({ width: { bottom: 1 }, color: this.p().divider })
         .alignItems(HorizontalAlign.Start)
-        .onClick(() => this.seekAudio(l.t))
-      }, (l: TranscriptLine) => `${this.sessionId}_${l.id}_${l.shown}_${l.dst ?? ''}`)
+        .onClick(() => this.seekAudio(row.line.t))
+        .onVisibleAreaChange([0], (visible: boolean) => {
+          if (visible && row.position > this.lineLimit - 6 && this.lineLimit < (this.session()?.lines.length ?? 0)) {
+            this.lineLimit += TranscriptRow.PAGE;
+          }
+        })
+      }, (row: TranscriptRow) => `${this.sessionId}_${row.position}_${row.line.id}_${row.line.shown}_${row.line.dst ?? ''}_${row.name}_${row.number}`)
     }
     .width('100%')
   }
