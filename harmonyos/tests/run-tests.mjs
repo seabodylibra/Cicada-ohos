@@ -165,6 +165,62 @@ try {
     assert.equal((await engine.encodeClip(pcm)).type, 'audio/wav');
   });
 
+  await test('Background local recording has no clock, pending ASR protects online recording', () => {
+    const { AppController } = loadPlatform('AppController', {
+      '../core/MeetingEnd': EndMod, '../core/Strings': { Strings: { L: s => s } }
+    });
+    const app = Object.create(AppController.prototype);
+    let stops = 0;
+    Object.assign(app, {
+      foreground: false, stopping: null, liveClockTimer: null, endTickTimer: null,
+      endWatch: null, listen: { listening: true, pending: 1, problem: null, offlinePendingCount: 0, sessionId: 'a' },
+      importStatus: { active: false }, store: { get: () => ({ lines: [{}] }) },
+      async stopListening() { stops++; app.endWatch = null; }, notifyUi() {}
+    });
+    const original = globalThis.setTimeout;
+    let run;
+    const delays = [];
+    try {
+      globalThis.setTimeout = (fn, delay) => { run = fn; delays.push(delay); return 1; };
+      app.startTimers();
+      assert.equal(app.liveClockTimer, null);
+      assert.deepEqual(delays, []);
+      app.endWatch = new EndMod.MeetingEndWatch(new EndMod.MeetingEndConfig(), 0);
+      app.startTimers();
+      run();
+      assert.equal(app.endWatch.pending, null);
+      app.listen.pending = 0;
+      run();
+      assert.deepEqual(delays, [5000, 5000, 1000]);
+      app.endWatch.pending.deadline = 0;
+      app.listen.holding = true;
+      run();
+      assert.equal(stops, 0);
+      app.listen.holding = false;
+      run();
+      assert.equal(stops, 1);
+    } finally {
+      globalThis.setTimeout = original;
+    }
+  });
+
+  await test('Cached adaptive gate preserves the rolling 30 second noise floor', () => {
+    const gate = new SegMod.VoiceGate();
+    const history = [];
+    for (let i = 0; i < 80; i++) {
+      const sorted = [...history].sort((a,b) => a-b);
+      const threshold = i < 3 ? 0.004 : Math.min(0.01, Math.max(0.0015, sorted[Math.floor(sorted.length / 5)] * 2));
+      const floor = ((i * 17) % 31) * 0.00035;
+      for (let k = 0; k < 34; k++) {
+        assert.equal(gate.threshold, threshold);
+        const level = floor + k * 0.0002;
+        assert.equal(gate.voiced(level, 0.03), level >= threshold);
+      }
+      history.push(floor);
+      if (history.length > 30) history.shift();
+    }
+  });
+
   await test('Mic segments preserve Android sample PCM across reused and uneven buffers', () => {
     const pcm = AudioMod.Wav.read(fs.readFileSync(path.join(repoRoot, 'android/app/src/main/assets/sample.wav')));
     for (const width of [127, 320, 480, 1024, 4096]) {
@@ -203,6 +259,82 @@ try {
   }
 
   const words = text => new TransMod.Heard('en', text, null);
+  await test('52 Hz hum stays in the recording without ASR and speech resumes after silence', async () => {
+    const { engine, drain } = await voiceSession(async () => words('Hello'), async () => null);
+    const speech = AudioMod.Wav.read(fs.readFileSync(path.join(repoRoot, 'android/app/src/main/assets/sample.wav')));
+    const hum = Int16Array.from({ length: 16000 }, (_, i) => Math.round(9000 * Math.sin(2 * Math.PI * 52 * i / 16000)));
+    const quiet = new Int16Array(16000);
+    const expected = createHash('sha256');
+    const recorded = createHash('sha256');
+    engine.tap = pcm => recorded.update(pcm);
+    engine.meterVisible = false;
+    for (let i = 0; i < 60; i++) {
+      expected.update(hum);
+      engine.injectPcm(hum);
+    }
+    expected.update(quiet);
+    engine.injectPcm(quiet);
+    await drain();
+    assert.equal(engine.stats.requests, 0);
+    assert.ok(engine.segmenter.rejected > 0);
+    expected.update(speech);
+    engine.injectPcm(speech);
+    engine.segmenter.flush();
+    await drain();
+    assert.ok(engine.stats.requests > 0);
+    assert.equal(recorded.digest('hex'), expected.digest('hex'));
+    await engine.stop();
+  });
+
+  await test('Only delivered words reset silence, even when noise reaches ASR', async () => {
+    const pcm = AudioMod.Wav.read(fs.readFileSync(path.join(repoRoot, 'android/app/src/main/assets/sample.wav')));
+    const { engine, drain } = await voiceSession(async () => null, async () => null);
+    delete engine.recordLine;
+    engine.translator.translate = async () => null;
+    let resets = 0;
+    engine.onWords = () => resets++;
+    engine.injectPcm(pcm);
+    engine.segmenter.flush();
+    assert.equal(resets, 0);
+    await drain();
+    assert.equal(resets, 0);
+    assert.equal(engine.stats.requests, 2);
+    assert.equal(engine.stats.empty, 2);
+    await engine.debugHeard('Hello', 'en');
+    assert.equal(resets, 1);
+    await engine.stop();
+  });
+
+  await test('Offline capture retains PCM and defers encoding, retries back off and reconnect bypasses delay', async () => {
+    let online = false;
+    let encodes = 0;
+    const { engine, send, drain, lines } = await voiceSession(async () => {
+      if (!online) throw new AICheckMod.LingException(AICheckMod.LingErrorKind.Timeout);
+      return words('Hello');
+    }, async pcm => Float32Array.of(pcm[0]));
+    engine.encodeClip = async () => ++encodes;
+    engine.networkOnline = false;
+    send(1); send(2);
+    await drain();
+    assert.equal(encodes, 0);
+    assert.equal(engine.offlinePendingCount, 2);
+    engine.networkOnline = true;
+    await engine.onNetworkRecovered();
+    assert.equal(engine.retryDue(Date.now()), false);
+    assert.equal(engine.retryDue(Date.now() + 31000), true);
+    await engine.onNetworkRecovered();
+    assert.equal(engine.retryDue(Date.now() + 31000), false);
+    online = true;
+    await engine.onNetworkRecovered();
+    assert.deepEqual(lines, [[1, 1], [2, 2]]);
+    assert.equal(engine.stats.failures, 2);
+    assert.equal(engine.stats.replays, 4);
+    await engine.stop();
+    await engine.start(new AudioMod.SilentAudioSource(), 'mic');
+    assert.equal(engine.stats.requests, 0);
+    await engine.stop();
+  });
+
   await test('Background skips unusable transcripts and foreground starts voiceprints immediately', async () => {
     const results = [null, words('A!'), words('Hello'), null];
     const calls = [];
@@ -270,10 +402,16 @@ try {
     const source = new AudioMod.SilentAudioSource();
     let count = 0;
     const id = await engine.start(source, 'mic', null, pcm => count += pcm.length, true);
+    engine.meterVisible = false;
     source.onSamples(new Int16Array(16000).fill(8000));
+    assert.equal(engine.level, 0);
+    assert.equal(engine.heardSeconds, 1);
+    engine.meterVisible = true;
+    source.onSamples(new Int16Array(16000).fill(8000));
+    assert.ok(engine.level > 0);
     assert.equal(engine.canSay, false);
     assert.equal(engine.segmenter, null);
-    assert.equal(count, 16000);
+    assert.equal(count, 32000);
     await engine.stop(null, Promise.resolve(true));
     assert.equal(store.get(id).hasAudio, true);
     assert.notEqual(store.begin(store.get(id).startedAtMs).id, id);

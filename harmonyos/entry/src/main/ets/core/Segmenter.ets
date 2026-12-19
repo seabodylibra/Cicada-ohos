@@ -29,7 +29,13 @@ export class VoiceGate {
   private second: number = Number.POSITIVE_INFINITY;
   private elapsed: number = 0.0;
 
+  private cachedThreshold: number = 0.004;
+
   get threshold(): number {
+    return this.cachedThreshold;
+  }
+
+  private calculateThreshold(): number {
     if (this.quietest.length < 3) {
       return 0.004;
     }
@@ -47,6 +53,7 @@ export class VoiceGate {
       if (this.quietest.length > 30) {
         this.quietest.shift();
       }
+      this.cachedThreshold = this.calculateThreshold();
       this.second = Number.POSITIVE_INFINITY;
       this.elapsed = 0.0;
     }
@@ -86,6 +93,10 @@ class ShortList {
 
   slice(from: number, to: number): Int16Array {
     return this.buf.slice(from, to);
+  }
+
+  view(): Int16Array {
+    return this.buf.subarray(0, this.size);
   }
 
   clear(): void {
@@ -139,6 +150,7 @@ export class Segmenter {
   private line: number = Segmenter.threshold;
 
   onSegment: ((seg: Segment) => void) | null = null;
+  rejected: number = 0;
 
   constructor(gate: VoiceGate | null = null) {
     this.gate = gate;
@@ -313,7 +325,7 @@ export class Segmenter {
     if (tailMin === null || tailMin > quiet) {
       return false;
     }
-    const samples = this.current.slice(0, this.current.size);
+    const samples = this.current.view();
     const steps: number[] = [];
     let i = 0;
     let maxStep = 0.0;
@@ -412,8 +424,6 @@ export class Segmenter {
 
   private close(endAt: number): void {
     const end = Math.max(0, Math.min(this.current.size, endAt));
-    const samples = this.current.slice(0, end);
-    const rest = this.current.slice(end, this.current.size);
     const cutFrames = Math.min(this.levels.length, Math.trunc(end / Segmenter.FRAME));
     const restLevels = this.levels.slice(cutFrames);
     const restHighs = this.highs.slice(cutFrames);
@@ -433,7 +443,10 @@ export class Segmenter {
     } else {
       said = this.loudFrames * Segmenter.FRAME >= Segmenter.minSpeech * Segmenter.RATE && !this.isSteady(sent);
     }
-    const heard = said && !this.isRumble(sent, this.highs.slice(0, sent.length));
+    const heard = said && !this.isRumble(sent, this.highs);
+    if (!heard) this.rejected++;
+    const samples = heard ? this.current.slice(0, end) : null;
+    const rest = restSpeech.includes(true) ? this.current.slice(end, this.current.size) : null;
 
     this.current.clear();
     this.levels = [];
@@ -442,18 +455,11 @@ export class Segmenter {
     this.quietFrames = 0;
     this.loudFrames = 0;
 
-    if (heard && this.onSegment !== null) {
+    if (samples !== null && this.onSegment !== null) {
       this.onSegment(new Segment(++this.index, Math.round(start * 1000) / 1000.0, samples));
     }
 
-    let hasRestSpeech = false;
-    for (let i = 0; i < restSpeech.length; i++) {
-      if (restSpeech[i]) {
-        hasRestSpeech = true;
-        break;
-      }
-    }
-    if (hasRestSpeech) {
+    if (rest !== null) {
       this.currentStart = start + end / Segmenter.RATE;
       this.lead = null;
       this.current.addAll(rest, 0, rest.length);

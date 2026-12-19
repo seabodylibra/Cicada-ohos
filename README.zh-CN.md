@@ -53,7 +53,7 @@
 | Linux | Ubuntu 22.04 / 24.04 桌面版 | 需 AI 服务 key；纪要窗会被屏幕共享看到，见 [linux/](linux/README.md) |
 | Android | Android 10+ | 需 AI 服务 key；视频与直播字幕、面对面互译，见 [android/](android/README.md) |
 | iPhone / iPad | iOS / iPadOS 26+ | TestFlight 公开测试。本机识别（不填 key 也能用）；用麦克风听现场，也能通过屏幕广播听其他 app；面对面互译，见[下文](#iphone-和-ipad) |
-| HarmonyOS NEXT | HarmonyOS NEXT 5.0+（API 12+） | 原生 ArkTS / ArkUI + C/NAPI 移植版（包名 `com.wquguru.cicada.ohos`，可与安卓版共存）；本地录音和离线示例无需 Key，联网 AI 需主动开启并配置 Key；见 [harmonyos/](harmonyos/README.md) 与 [OHOS Releases](https://github.com/seabodylibra/Cicada-ohos/releases) |
+| HarmonyOS NEXT | HarmonyOS NEXT 5.0+（API 12+） | 原生 ArkTS / ArkUI + C/NAPI 移植版（包名 `com.wquguru.cicada.ohos`，可与安卓版共存）；本地录音和离线示例无需 Key，联网 AI 需主动开启并配置 Key；见 [harmonyos/](harmonyos/README.md) 与 [OHOS Releases](https://github.com/seabodylibra/Cicada-ohos/releases) 纯本地录音不会因静音停止，在线会议按有效转写重置静音计时。 |
 
 安装包都在 [官网下载页](https://cicada.indaloop.app/download/) 和 [Releases](https://github.com/wquguru/cicada/releases)。iPhone 和 iPad 版从 [TestFlight](https://testflight.apple.com/join/6qzpqJQf) 安装。各平台共用版本号和会议记录格式，下面以 Mac 版为例说明功能。
 

@@ -7,6 +7,12 @@
     "image": null,
     "items": [
       {
+        "kind": "fix",
+        "platforms": ["harmonyos"],
+        "title": "鸿蒙版在线会议的静音计时不再被空转写重置。",
+        "text": "后台减少电平计算和定时检查，断网时暂缓上传编码，网络恢复后补传。纯本地录音不因静音自动结束。"
+      },
+      {
         "kind": "new",
         "platforms": [
           "harmonyos"

@@ -295,6 +295,7 @@ export class AppController {
       },
       (online: boolean) => {
         this.networkOnline = online;
+        this.listen.networkOnline = online;
         this.notifyUi();
       }
     );
@@ -503,6 +504,7 @@ export class AppController {
 
   setForeground(active: boolean): void {
     this.foreground = active;
+    this.listen.meterVisible = active;
     this.listen.deferVoiceprints = !active;
     this.updateClock();
     if (active) this.notifyUi();
@@ -513,28 +515,29 @@ export class AppController {
       clearInterval(this.liveClockTimer);
       this.liveClockTimer = null;
     }
-    if (this.foreground && this.listen.listening && this.endTickTimer !== null) {
+    if (this.foreground && this.listen.listening && this.stopping === null) {
       this.liveClockTimer = setInterval(() => this.notifyUi(), 500) as number;
     }
   }
 
   private startTimers(): void {
     this.stopTimers();
-    let retryAt = 0;
-    this.endTickTimer = setInterval(() => {
+    this.updateClock();
+    if (this.endWatch === null) return;
+    const tick = (): void => {
       if (!this.listen.listening || this.endWatch === null || this.importStatus.active) return;
-      const id = this.listen.sessionId;
-      const s = id !== null ? this.store.get(id) : null;
-      const said = s !== null && s.lines.length > 0;
-      if (this.listen.offlinePendingCount > 0 || this.listen.problem !== null) {
-        if (this.listen.offlinePendingCount > 0 && this.networkOnline && this.settings.onlineAI && Date.now() >= retryAt) {
-          retryAt = Date.now() + 30000;
+      const now = Date.now();
+      if (this.listen.offlinePendingCount > 0 || this.listen.problem !== null || this.micSilenced) {
+        if (this.settings.onlineAI && this.listen.retryDue(now)) {
           this.listen.onNetworkRecovered().catch(() => {});
         }
-        this.endWatch.heard(Date.now() / 1000.0);
+        this.endWatch.heard(now / 1000.0);
         return;
       }
-      const reason = this.endWatch.tick(Date.now() / 1000.0, said);
+      if (this.listen.pending > 0 || this.listen.holding || this.listen.saying) return;
+      const id = this.listen.sessionId;
+      const s = id !== null ? this.store.get(id) : null;
+      const reason = this.endWatch.tick(now / 1000.0, s !== null && s.lines.length > 0);
       if (reason !== null) {
         this.autoEndedNotice = reason === MeetingEndReason.NobodySpoke
           ? Strings.L('长时间无人说话，已自动结束')
@@ -543,8 +546,16 @@ export class AppController {
       } else if (this.endWatch.pending !== null) {
         this.notifyUi();
       }
-    }, 1000) as number;
-    this.updateClock();
+    };
+    const schedule = (): void => {
+      if (this.endWatch === null) return;
+      const delay = this.endWatch.pending !== null ? 1000 : 5000;
+      this.endTickTimer = setTimeout(() => {
+        tick();
+        schedule();
+      }, delay) as number;
+    };
+    schedule();
   }
 
   private stopTimers(): void {
@@ -553,7 +564,7 @@ export class AppController {
       this.liveClockTimer = null;
     }
     if (this.endTickTimer !== null) {
-      clearInterval(this.endTickTimer);
+      clearTimeout(this.endTickTimer);
       this.endTickTimer = null;
     }
   }

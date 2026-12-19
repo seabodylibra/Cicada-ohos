@@ -42,6 +42,18 @@ class QueuedOfflineSegment {
   }
 }
 
+export class ListeningStats {
+  requests: number = 0;
+  replays: number = 0;
+  failures: number = 0;
+  empty: number = 0;
+  deferred: number = 0;
+  rejected: number = 0;
+  asrMs: number = 0;
+  voiceprints: number = 0;
+  voiceMs: number = 0;
+}
+
 export class ListenEngine {
   static readonly SERVER_ERRORS_SHOWN = 3;
   static readonly MAX_OFFLINE_QUEUE = 40; /* Bounded (~5 min of speech) for 90-120 min memory stability */
@@ -60,6 +72,10 @@ export class ListenEngine {
   private inFlightPromises: Set<Promise<void>> = new Set<Promise<void>>();
   private offlineQueue: QueuedOfflineSegment[] = [];
   private flushingOffline: boolean = false;
+  networkOnline: boolean = true;
+  stats: ListeningStats = new ListeningStats();
+  private retryAt: number = 0;
+  private retryDelayMs: number = 30000;
 
   private nextToDeliver: number = 1;
   private lineCount: number = 0;
@@ -70,6 +86,8 @@ export class ListenEngine {
   private candidateVotes: number = 0;
   private serverErrors: number = 0;
   deferVoiceprints: boolean = false;
+  meterVisible: boolean = true;
+  private silence: Int16Array = new Int16Array(0);
   private generation: number = 0;
   private delivery: Promise<void> = Promise.resolve();
   private voicesWaiting: number = 0;
@@ -196,6 +214,9 @@ export class ListenEngine {
     this.lastMissing = 0;
     this.generation++;
     this.flushingOffline = false;
+    this.stats = new ListeningStats();
+    this.retryAt = 0;
+    this.retryDelayMs = 30000;
     this.delivery = Promise.resolve();
     this.sessionId = session.id;
     this.sourceKind = kind;
@@ -230,12 +251,10 @@ export class ListenEngine {
     if (this.speakers !== null) this.speakers.reset();
     if (this.fixes !== null) this.fixes.meetingStarted();
 
-    const seg = new Segmenter(kind === 'mic' ? new VoiceGate() : null);
-    seg.onSegment = (s: Segment): void => {
-      if (this.onWords !== null) this.onWords();
-      this.sendSegment(s);
-    };
-    this.segmenter = localOnly ? null : seg;
+    this.segmenter = localOnly ? null : new Segmenter(kind === 'mic' ? new VoiceGate() : null);
+    if (this.segmenter !== null) {
+      this.segmenter.onSegment = (s: Segment): void => this.sendSegment(s);
+    }
     this.source = from;
     from.onSamples = (pcm: Int16Array): void => {
       this.onAudioChunk(pcm);
@@ -271,12 +290,15 @@ export class ListenEngine {
     if (this.holding) {
       this.mineChunks.push(new Int16Array(pcm));
     }
+    const muted = this.holding || this.muted;
     if (this.segmenter !== null) {
-      const feedBuf = (this.holding || this.muted) ? new Int16Array(pcm.length) : pcm;
-      this.segmenter.feed(feedBuf);
+      if (muted && this.silence.length !== pcm.length) this.silence = new Int16Array(pcm.length);
+      this.segmenter.feed(muted ? this.silence : pcm);
     }
-    this.level = this.holding || this.muted || this.segmenter === null ? Wav.rms(pcm) : this.segmenter.level;
-    this.peak = Math.max(this.peak * 0.995, this.level);
+    if (this.meterVisible) {
+      this.level = muted || this.segmenter === null ? Wav.rms(pcm) : this.segmenter.level;
+      this.peak = Math.max(this.peak * 0.995, this.level);
+    }
     this.heardSeconds += pcm.length / SAMPLE_RATE;
   }
 
@@ -291,6 +313,7 @@ export class ListenEngine {
     }
     if (this.segmenter !== null) {
       this.segmenter.flush();
+      this.stats.rejected = this.segmenter.rejected;
       this.segmenter = null;
     }
     /* Wait briefly for in-flight segments (up to 10s) */
@@ -318,6 +341,8 @@ export class ListenEngine {
       this.voiceTasks.clear();
       if (this.missing > 0) this.store.saveGaps(id, this.gapSummary);
       this.store.end(id, endedAtMs);
+      const s = this.stats;
+      Log.d(`listen: stats rejected=${s.rejected} deferred=${s.deferred} requests=${s.requests} replays=${s.replays} empty=${s.empty} failures=${s.failures} missing=${this.missing} asrMs=${s.asrMs} voiceprints=${s.voiceprints} voiceMs=${s.voiceMs}`);
       Log.d(`listen: stopped ${id}, ${this.lineCount} lines`);
     }
     this.changed();
@@ -364,22 +389,58 @@ export class ListenEngine {
     this.changed();
   }
 
+  retryDue(now: number): boolean {
+    return this.networkOnline && !this.flushingOffline && this.offlineQueue.length > 0 && now >= this.retryAt;
+  }
+
+  private enqueueOffline(seg: Segment, id: string): void {
+    if (this.offlineQueue.length === 0) this.retryAt = Date.now() + 30000;
+    if (this.offlineQueue.length >= ListenEngine.MAX_OFFLINE_QUEUE) {
+      this.markMissing(this.offlineQueue[0].segment);
+      this.offlineQueue.shift();
+    }
+    this.offlineQueue.push(new QueuedOfflineSegment(seg, id, this.voiceTasks.get(seg.index) ?? null));
+    if (this.offlineQueue.length === ListenEngine.MAX_OFFLINE_QUEUE / 2) {
+      this.retryAt = Math.min(this.retryAt, Date.now() + 30000);
+    }
+  }
+
+  private async recognize(clip: Clip, target: string, hint: string | null, seconds: number, replay: boolean): Promise<Heard | null> {
+    const stats = this.stats;
+    const started = Date.now();
+    stats.requests++;
+    if (replay) stats.replays++;
+    try {
+      const heard = await this.translator.hear(clip, target, hint, seconds);
+      if (heard === null) stats.empty++;
+      return heard;
+    } catch (err) {
+      stats.failures++;
+      throw err as Error;
+    } finally {
+      stats.asrMs += Math.max(0, Date.now() - started);
+    }
+  }
+
   async onNetworkRecovered(): Promise<void> {
     if (this.flushingOffline || this.offlineQueue.length === 0) return;
     this.flushingOffline = true;
     const generation = this.generation;
     Log.d(`listen: network recovered, replaying ${this.offlineQueue.length} offline segments`);
     try {
-      while (this.offlineQueue.length > 0) {
+      while (this.networkOnline && this.offlineQueue.length > 0) {
         const item = this.offlineQueue[0];
-        const target = this.settings.targetFor(this.hint);
+        const hint = this.hint;
+        const target = this.settings.targetFor(hint);
         try {
           const clip = await this.encodeClip(item.segment.samples);
           if (generation !== this.generation) return;
           if (this.offlineQueue[0] !== item) continue;
-          const heard = await this.translator.hear(clip, target, this.hint, item.segment.seconds);
+          const heard = await this.recognize(clip, target, hint, item.segment.seconds, true);
           if (generation !== this.generation) return;
           if (this.offlineQueue[0] !== item) continue;
+          this.retryDelayMs = 30000;
+          this.retryAt = 0;
           this.problem = null;
           this.problemKind = null;
           if (heard !== null) {
@@ -395,6 +456,9 @@ export class ListenEngine {
           if (generation !== this.generation) return;
           if (this.offlineQueue[0] !== item) continue;
           item.attempts++;
+          const busy = this.offlineQueue.length >= ListenEngine.MAX_OFFLINE_QUEUE / 2;
+          this.retryAt = Date.now() + (busy ? 30000 : this.retryDelayMs);
+          this.retryDelayMs = Math.min(120000, this.retryDelayMs * 2);
           if (err instanceof LingException && (err.kind === LingErrorKind.Network || err.kind === LingErrorKind.Timeout)) {
             break;
           }
@@ -513,12 +577,16 @@ export class ListenEngine {
   private async embedVoice(seg: Segment): Promise<Float32Array | null> {
     if (!this.voicesOn || this.speakers === null || this.voicesWaiting >= 2) return null;
     this.voicesWaiting++;
+    const stats = this.stats;
+    const started = Date.now();
+    stats.voiceprints++;
     try {
       return await this.speakers.embed(seg.samples);
     } catch (_e) {
       return null;
     } finally {
       this.voicesWaiting--;
+      stats.voiceMs += Math.max(0, Date.now() - started);
     }
   }
 
@@ -527,7 +595,7 @@ export class ListenEngine {
     if (activeSessionId === null) return;
     const generation = this.generation;
     if (this.voicesOn) {
-      if (this.deferVoiceprints) {
+      if (this.deferVoiceprints || !this.networkOnline) {
         this.voiceTasks.set(seg.index, () => this.embedVoice(seg));
       } else {
         const pending = this.embedVoice(seg);
@@ -542,17 +610,23 @@ export class ListenEngine {
     const p: Promise<void> = (async (): Promise<void> => {
       let heard: Heard | null = null;
       try {
-        const clip = await this.encodeClip(seg.samples);
-        if (generation !== this.generation) return;
-        const asked = this.settings.targetFor(langHint);
-        const rawHeard = await this.translator.hear(clip, asked, langHint, seg.seconds);
-        if (generation !== this.generation) return;
-        if (rawHeard !== null) {
-          heard = this.settings.targetFor(rawHeard.lang) === asked ? rawHeard : rawHeard.withoutTranslation();
+        if (!this.networkOnline) {
+          this.stats.deferred++;
+          this.enqueueOffline(seg, activeSessionId);
+          this.changed();
+        } else {
+          const clip = await this.encodeClip(seg.samples);
+          if (generation !== this.generation) return;
+          const asked = this.settings.targetFor(langHint);
+          const rawHeard = await this.recognize(clip, asked, langHint, seg.seconds, false);
+          if (generation !== this.generation) return;
+          if (rawHeard !== null) {
+            heard = this.settings.targetFor(rawHeard.lang) === asked ? rawHeard : rawHeard.withoutTranslation();
+          }
+          this.serverErrors = 0;
+          this.problem = null;
+          this.problemKind = null;
         }
-        this.serverErrors = 0;
-        this.problem = null;
-        this.problemKind = null;
       } catch (err) {
         if (generation !== this.generation) return;
         if (err instanceof LingException) {
@@ -564,12 +638,7 @@ export class ListenEngine {
             this.problem = info.text;
           }
           if (err.kind === LingErrorKind.Network || err.kind === LingErrorKind.Timeout) {
-            if (this.offlineQueue.length >= ListenEngine.MAX_OFFLINE_QUEUE) {
-              this.markMissing(this.offlineQueue[0].segment);
-              this.offlineQueue.shift();
-            }
-            const vp = this.voiceTasks.get(seg.index) ?? null;
-            this.offlineQueue.push(new QueuedOfflineSegment(seg, activeSessionId, vp));
+            this.enqueueOffline(seg, activeSessionId);
           } else {
             this.markMissing(seg);
           }
